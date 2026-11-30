@@ -46,12 +46,12 @@
       <div class="section-head"><div><p class="eyebrow">MOTORE AUTOMATICO</p><h2>Paper trading</h2></div><span class="tag safe">SOLO SIMULAZIONE</span></div>
       <p class="muted">Il motore può simulare entrate e uscite sui segnali confermati a chiusura della candela oraria. Non invia ordini a Revolut X.</p>
       <div class="engine-controls"><div><strong id="engine-status">Motore fermo</strong><small id="engine-detail">Attiva la simulazione quando vuoi iniziare il test.</small></div><button id="engine-toggle" class="button">Avvia simulazione</button></div>
-      <div class="strategy-grid"><div><span>Segnale</span><b>Incrocio SMA 20/50 + RSI + MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div>
+      <div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + incrocio MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div>
       <p class="small muted">Parametri iniziali di test, non ottimizzati. Le prime operazioni potranno partire solo dopo la chiusura di una nuova candela oraria e la conferma del segnale.</p>
     </section>
     <section class="grid lower">
       <article class="panel">
-        <div class="section-head"><div><p class="eyebrow">SIMULAZIONE</p><h2>Paper trading</h2></div><span class="tag safe">SOLO TEST</span></div>
+        <div class="section-head"><div><p class="eyebrow">SIMULAZIONE</p><h2>Capitale virtuale</h2></div><span class="tag safe">SOLO TEST</span></div>
         <p class="muted">Capitale virtuale usato esclusivamente dal simulatore. Nessun deposito o ordine reale.</p>
         <div class="field"><label for="starting-balance">Capitale virtuale (€)</label><input id="starting-balance" type="number" min="100" step="100" value="10000"></div>
         <button id="save-settings" class="button">Salva capitale simulato</button>

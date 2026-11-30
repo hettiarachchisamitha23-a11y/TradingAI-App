@@ -56,7 +56,7 @@ function timestamp(value) {
   return typeof value === "number" ? value : new Date(value).getTime();
 }
 function newPaperState(startingBalance) {
-  return {startingBalance,cash:startingBalance,positions:{},closedTrades:[],lastProcessed:{},enabled:false,createdAt:Date.now()};
+  return {startingBalance,cash:startingBalance,positions:{},closedTrades:[],journal:[],lastProcessed:{},enabled:false,createdAt:Date.now()};
 }
 async function loadPaperState() {
   const savedBalance = await readValue("settings","startingBalance");
@@ -64,6 +64,7 @@ async function loadPaperState() {
   const saved = await readValue("settings","paperState");
   if (saved?.value && Number.isFinite(saved.value.cash)) {
     paperState = saved.value;
+    if (!Array.isArray(paperState.journal)) paperState.journal = [];
     if (paperState.startingBalance !== startingBalance && paperState.closedTrades.length === 0 && Object.keys(paperState.positions).length === 0) {
       paperState = newPaperState(startingBalance);
       await persistPaperState();
@@ -98,6 +99,7 @@ function renderPaper() {
   $("engine-status").textContent=paperState.enabled?"Simulazione attiva":"Motore fermo";
   $("engine-detail").textContent=paperState.enabled?"In attesa delle prossime chiusure a 15 minuti e dei segnali validi.":"La simulazione parte solo quando premi Avvia.";
   $("engine-toggle").textContent=paperState.enabled?"Ferma simulazione":"Avvia simulazione";
+  renderJournal();
   const list=$("trades-list");
   list.innerHTML="";
   const rows=[];
@@ -206,6 +208,43 @@ async function loadMarket(){
     console.warn("TradingAI market:",error);
   }
 }
+function renderJournal(){
+  const list=$("journal-list");
+  if(!list)return;
+  list.innerHTML="";
+  const entries=(paperState?.journal||[]).slice(-30).reverse();
+  $("journal-empty").style.display=entries.length?"none":"block";
+  $("journal-count").textContent=String((paperState?.journal||[]).length);
+  for(const entry of entries){
+    const item=document.createElement("article");
+    item.className="journal-entry";
+    const top=document.createElement("div");top.className="journal-top";
+    const heading=document.createElement("strong");heading.textContent=entry.symbol+" · "+entry.action;
+    const time=document.createElement("time");time.textContent=new Date(entry.time).toLocaleString("it-IT");
+    top.append(heading,time);
+    const signal=document.createElement("div");signal.className="journal-signal";signal.textContent="Segnale: "+entry.signal+" · Prezzo: "+euro(entry.price);
+    const reason=document.createElement("p");reason.textContent=entry.reason;
+    const review=document.createElement("p");review.className="journal-review";review.textContent="Autovalutazione: "+entry.review;
+    const metrics=document.createElement("small");
+    metrics.textContent="RSI "+number(entry.rsi,1)+" · SMA20 "+euro(entry.sma20)+" · SMA50 "+euro(entry.sma50)+" · MACD "+number(entry.macdDiff,4);
+    item.append(top,signal,reason,review,metrics);list.appendChild(item);
+  }
+}
+function addJournalEntry(pair,candle,ind,signal,action,reason,review){
+  const entry={
+    time:timestamp(candle.start)+INTERVAL_MS,
+    symbol:pair.symbol,
+    signal:signal==="BUY"?"POSSIBILE ACQUISTO":signal==="SELL"?"POSSIBILE VENDITA":"NEUTRALE",
+    action,reason,review,
+    price:Number(candle.close),
+    rsi:ind?.rsi??0,
+    sma20:ind?.sma20??0,
+    sma50:ind?.sma50??0,
+    macdDiff:ind?(ind.macd-ind.macdSignal):0
+  };
+  paperState.journal.push(entry);
+  if(paperState.journal.length>300)paperState.journal=paperState.journal.slice(-300);
+}
 async function processClosedCandle(pair,candle,ind,signal){
   if(!paperState.enabled)return;
   const key=pair.key,position=paperState.positions[key];
@@ -223,8 +262,21 @@ async function processClosedCandle(pair,candle,ind,signal){
       paperState.cash+=gross-fee;
       paperState.closedTrades.push({symbol:pair.symbol,pnl,reason,closedAt:timestamp(candle.start)+INTERVAL_MS,entryPrice:position.entryPrice,exitPrice:executed});
       delete paperState.positions[key];
+      addJournalEntry(pair,candle,ind,signal,"POSIZIONE CHIUSA · "+reason,
+        "La posizione è stata chiusa a "+euro(executed)+". Risultato simulato: "+(pnl>=0?"+":"")+euro(pnl)+".",
+        reason==="STOP LOSS"?"Lo stop ha limitato la perdita prevista; verificare se il segnale d'ingresso era troppo debole, senza allargare lo stop.":reason==="TAKE PROFIT"?"Obiettivo raggiunto: confrontare questo esito con altri trade prima di modificare il target.":"Il segnale opposto ha chiuso la posizione; controllare se i cambi di trend vengono confermati.");
+    }else{
+      addJournalEntry(pair,candle,ind,signal,"MANTIENI POSIZIONE",
+        "Nessuna condizione di uscita: prezzo non ha raggiunto stop loss o take profit e non c'è un segnale tecnico di vendita.",
+        "Continuare a monitorare stop e target; non anticipare l'uscita senza una regola verificabile.");
     }
-  }else if(signal==="BUY"&&Object.keys(paperState.positions).length<3){
+  }else if(signal==="BUY"){
+    if(Object.keys(paperState.positions).length>=3){
+      addJournalEntry(pair,candle,ind,signal,"NESSUN INGRESSO",
+        "Limite raggiunto: sono già aperte 3 posizioni, una per ciascuna coppia.",
+        "Non aumentare l'esposizione solo per inseguire un segnale; rivalutare il limite solo dopo test separati.");
+      return;
+    }
     const equity=getEquity();
     const riskBudget=equity*RISK_RATE;
     const desiredNotional=riskBudget/STOP_LOSS;
@@ -235,8 +287,27 @@ async function processClosedCandle(pair,candle,ind,signal){
       if(total<=paperState.cash){
         paperState.cash-=total;
         paperState.positions[key]={quantity,entryPrice:entry,entryFee:fee,entryCost:total,stop:entry*(1-STOP_LOSS),target:entry*(1+TAKE_PROFIT),openedAt:timestamp(candle.start)+INTERVAL_MS};
+        addJournalEntry(pair,candle,ind,signal,"ACQUISTO SIMULATO",
+          "Segnale BUY confermato alla chiusura. Entrata stimata "+euro(entry)+", stop "+euro(entry*(1-STOP_LOSS))+", target "+euro(entry*(1+TAKE_PROFIT))+".",
+          "Ingresso coerente con le regole attuali; valutare la qualità solo dopo aver osservato l'esito e i costi.");
+      }else{
+        addJournalEntry(pair,candle,ind,signal,"NESSUN INGRESSO",
+          "Saldo virtuale insufficiente per coprire importo e commissione.",
+          "Controllare l'allocazione del capitale; non aumentare il rischio per forzare l'ingresso.");
       }
+    }else{
+      addJournalEntry(pair,candle,ind,signal,"NESSUN INGRESSO",
+        "Importo simulabile inferiore alla soglia minima di 10 €.",
+        "Verificare saldo e dimensionamento senza ridurre le protezioni.");
     }
+  }else if(signal==="SELL"){
+    addJournalEntry(pair,candle,ind,signal,"NESSUN INGRESSO",
+      "Segnale di vendita rilevato ma non c'è una posizione aperta. La strategia attuale non apre posizioni short.",
+      "Per operare anche sui ribassi servirà introdurre e testare una modalità short simulata con margine, costi e stop dedicati.");
+  }else{
+    addJournalEntry(pair,candle,ind,signal,"ATTESA",
+      "Condizioni d'ingresso non complete: la strategia richiede trend rialzista (prezzo > SMA20 > SMA50), MACD positivo rispetto alla linea segnale e RSI tra 48 e 74.",
+      "Nessuna azione è preferibile a un ingresso senza conferme; verificare se i filtri sono troppo restrittivi solo su un campione di dati.");
   }
 }
 async function loadCandles(){

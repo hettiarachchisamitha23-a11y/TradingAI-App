@@ -2,7 +2,20 @@ const DB_NAME = "tradingai-local";
 const DB_VERSION = 1;
 const DEFAULT_BALANCE = 10000;
 const API_BASE = "https://tradingai-api.hettiarachchisamitha23.workers.dev";
+const INTERVAL_MINUTES = 60;
+const INTERVAL_MS = INTERVAL_MINUTES * 60 * 1000;
+const FEE_RATE = 0.001;
+const SLIPPAGE_RATE = 0.0005;
+const STOP_LOSS = 0.02;
+const TAKE_PROFIT = 0.04;
+const RISK_RATE = 0.01;
+const PAIRS = [{symbol:"BTC/EUR",api:"BTC-EUR",key:"btc"},{symbol:"ETH/EUR",api:"ETH-EUR",key:"eth"},{symbol:"SOL/EUR",api:"SOL-EUR",key:"sol"}];
 const $ = (id) => document.getElementById(id);
+let paperState = null;
+let marketPrices = {};
+let latestCandles = {};
+let loadingCandles = false;
+
 function openDatabase() {
   return new Promise((resolve, reject) => {
     if (!("indexedDB" in window)) return reject(new Error("IndexedDB non disponibile"));
@@ -33,71 +46,264 @@ async function saveValue(storeName, value) {
     tx.onerror = () => reject(tx.error);
   });
 }
-async function render() {
-  const saved = await readValue("settings", "startingBalance");
-  const balance = Number(saved?.value ?? DEFAULT_BALANCE);
-  $("balance").textContent = euro(balance);
-  $("starting-balance").value = String(balance);
-  $("pnl").textContent = euro(0);
-  $("trade-count").textContent = "0";
-}
 function euro(value) {
-  return new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR", maximumFractionDigits: value < 1 ? 4 : 2 }).format(value);
+  return new Intl.NumberFormat("it-IT", {style:"currency",currency:"EUR",maximumFractionDigits:value < 1 ? 4 : 2}).format(value);
 }
-async function loadMarket() {
-  const status = $("connection-status");
-  const marketStatus = $("market-status");
-  try {
-    const response = await fetch(API_BASE + "/market", { cache: "no-store" });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const payload = await response.json();
-    if (!Array.isArray(payload.data)) throw new Error("Formato dati non valido");
-    const rows = { "BTC/EUR": "btc", "ETH/EUR": "eth", "SOL/EUR": "sol" };
-    let count = 0;
-    for (const ticker of payload.data) {
-      const key = rows[ticker.symbol];
-      if (!key || !ticker.last_price) continue;
-      $(`price-${key}`).textContent = euro(Number(ticker.last_price));
-      const absoluteChange = Number(ticker.price_change_24h);
-      const previousPrice = Number(ticker.last_price) - absoluteChange;
-      const change = Number.isFinite(absoluteChange) && previousPrice > 0 ? (absoluteChange / previousPrice) * 100 : NaN;
-      $(`change-${key}`).textContent = Number.isFinite(change) ? `${change >= 0 ? "+" : ""}${change.toFixed(2)}% 24h` : "Prezzo aggiornato";
+function number(value, digits=2) {
+  return new Intl.NumberFormat("it-IT",{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value);
+}
+function timestamp(value) {
+  return typeof value === "number" ? value : new Date(value).getTime();
+}
+function newPaperState(startingBalance) {
+  return {startingBalance,cash:startingBalance,positions:{},closedTrades:[],lastProcessed:{},enabled:false,createdAt:Date.now()};
+}
+async function loadPaperState() {
+  const savedBalance = await readValue("settings","startingBalance");
+  const startingBalance = Number(savedBalance?.value ?? DEFAULT_BALANCE);
+  const saved = await readValue("settings","paperState");
+  if (saved?.value && Number.isFinite(saved.value.cash)) {
+    paperState = saved.value;
+    if (paperState.startingBalance !== startingBalance && paperState.closedTrades.length === 0 && Object.keys(paperState.positions).length === 0) {
+      paperState = newPaperState(startingBalance);
+      await persistPaperState();
+    }
+  } else {
+    paperState = newPaperState(startingBalance);
+    await persistPaperState();
+  }
+  $("starting-balance").value = String(startingBalance);
+  renderPaper();
+}
+async function persistPaperState() {
+  await saveValue("settings",{key:"paperState",value:paperState});
+}
+function getEquity() {
+  if (!paperState) return DEFAULT_BALANCE;
+  return paperState.cash + Object.entries(paperState.positions).reduce((sum,[key,pos])=>sum+pos.quantity*(marketPrices[key] || pos.entryPrice),0);
+}
+function getRealized() {
+  return paperState.closedTrades.reduce((sum,trade)=>sum+trade.pnl,0);
+}
+function renderPaper() {
+  if (!paperState) return;
+  const equity=getEquity();
+  const totalPnl=equity-paperState.startingBalance;
+  $("balance").textContent=euro(equity);
+  $("pnl").textContent=(totalPnl>0?"+":"")+euro(totalPnl);
+  $("pnl").style.color=totalPnl>0?"var(--green)":totalPnl<0?"#ff9b9b":"";
+  $("trade-count").textContent=String(paperState.closedTrades.length);
+  $("open-count").textContent=String(Object.keys(paperState.positions).length);
+  $("realized-pnl").textContent=(getRealized()>0?"+":"")+euro(getRealized());
+  $("engine-status").textContent=paperState.enabled?"Simulazione attiva":"Motore fermo";
+  $("engine-detail").textContent=paperState.enabled?"In attesa delle prossime chiusure orarie e dei segnali validi.":"La simulazione parte solo quando premi Avvia.";
+  $("engine-toggle").textContent=paperState.enabled?"Ferma simulazione":"Avvia simulazione";
+  const list=$("trades-list");
+  list.innerHTML="";
+  const rows=[];
+  for(const [key,pos] of Object.entries(paperState.positions)){
+    const price=marketPrices[key]||pos.entryPrice;
+    const floating=(price-pos.entryPrice)*pos.quantity-pos.entryFee;
+    rows.push({open:true,key,pos,pnl:floating});
+  }
+  for(const trade of paperState.closedTrades.slice(-8).reverse()) rows.push({open:false,trade,pnl:trade.pnl});
+  $("trades-empty").style.display=rows.length?"none":"block";
+  for(const row of rows){
+    const div=document.createElement("div");
+    div.className="trade";
+    if(row.open){
+      div.innerHTML='<span><b>'+row.key+'</b><small>APERTO · Entrata '+euro(row.pos.entryPrice)+'</small></span><span>'+(row.pnl>=0?"+":"")+euro(row.pnl)+'<small>SL '+euro(row.pos.stop)+' · TP '+euro(row.pos.target)+'</small></span>';
+    }else{
+      div.innerHTML='<span><b>'+row.trade.symbol+'</b><small>'+row.trade.reason+' · '+new Date(row.trade.closedAt).toLocaleString("it-IT")+'</small></span><span style="color:'+(row.pnl>=0?"var(--green)":"#ff9b9b")+'">'+(row.pnl>=0?"+":"")+euro(row.pnl)+'<small>Operazione chiusa</small></span>';
+    }
+    list.appendChild(div);
+  }
+}
+function sma(values,period,index=values.length-1){
+  if(index+1<period)return null;
+  let sum=0;for(let i=index-period+1;i<=index;i++)sum+=values[i];
+  return sum/period;
+}
+function emaSeries(values,period){
+  const out=[];const k=2/(period+1);let previous=values[0];
+  for(let i=0;i<values.length;i++){previous=i===0?values[i]:values[i]*k+previous*(1-k);out.push(previous);}
+  return out;
+}
+function rsi(values,period=14,index=values.length-1){
+  if(index<period)return null;
+  let gains=0,losses=0;
+  for(let i=index-period+1;i<=index;i++){const diff=values[i]-values[i-1];if(diff>0)gains+=diff;else losses-=diff;}
+  const avgGain=gains/period,avgLoss=losses/period;
+  if(avgLoss===0)return 100;
+  return 100-(100/(1+avgGain/avgLoss));
+}
+function calculateIndicators(candles,index=candles.length-1){
+  const closes=candles.slice(0,index+1).map(c=>Number(c.close));
+  if(closes.length<60)return null;
+  const fast=emaSeries(closes,12),slow=emaSeries(closes,26);
+  const macd=fast.map((v,i)=>v-slow[i]);
+  const signal=emaSeries(macd,9);
+  return {close:closes[index],rsi:rsi(closes,14,index),sma20:sma(closes,20,index),sma50:sma(closes,50,index),macd:macd[index],macdSignal:signal[index],previousMacd:macd[index-1],previousSignal:signal[index-1]};
+}
+function getSignal(ind,previous){
+  if(!ind||!previous)return "NEUTRAL";
+  const buy=ind.sma20>ind.sma50&&ind.rsi>=50&&ind.rsi<=70&&ind.macd>ind.macdSignal&&previous.macd<=previous.macdSignal;
+  const sell=ind.sma20<ind.sma50&&ind.rsi<50&&ind.macd<ind.macdSignal&&previous.macd>=previous.macdSignal;
+  return buy?"BUY":sell?"SELL":"NEUTRAL";
+}
+function renderAnalysis(pair,candles){
+  const now=Date.now();
+  const closed=candles.filter(c=>timestamp(c.start)+INTERVAL_MS<=now);
+  if(closed.length<60){
+    $("signal-"+pair.key).textContent="DATI INSUFFICIENTI";
+    $("signal-"+pair.key).className="signal neutral";
+    $("analysis-time-"+pair.key).textContent=closed.length+" / 60 candele chiuse";
+    return null;
+  }
+  const i=closed.length-1,ind=calculateIndicators(closed,i),prev=calculateIndicators(closed,i-1);
+  const signal=getSignal(ind,prev);
+  const badge=$("signal-"+pair.key);
+  badge.textContent=signal==="BUY"?"POSSIBILE ACQUISTO":signal==="SELL"?"POSSIBILE VENDITA":"NEUTRALE";
+  badge.className="signal "+(signal==="BUY"?"buy":signal==="SELL"?"sell":"neutral");
+  $("rsi-"+pair.key).textContent=number(ind.rsi,1);
+  $("sma-"+pair.key).textContent=euro(ind.sma20)+" / "+euro(ind.sma50);
+  $("macd-"+pair.key).textContent=(ind.macd>=ind.macdSignal?"↑ ":"↓ ")+number(ind.macd-ind.macdSignal,3);
+  $("analysis-time-"+pair.key).textContent="Candela chiusa: "+new Date(timestamp(closed[i].start)).toLocaleString("it-IT");
+  return {closed,ind,prev,signal};
+}
+async function loadMarket(){
+  try{
+    const response=await fetch(API_BASE+"/market",{cache:"no-store"});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    const payload=await response.json();
+    if(!Array.isArray(payload.data))throw new Error("Formato dati non valido");
+    let count=0;
+    for(const ticker of payload.data){
+      const pair=PAIRS.find(p=>p.symbol===ticker.symbol);if(!pair||!ticker.last_price)continue;
+      const price=Number(ticker.last_price);marketPrices[pair.key]=price;
+      $("price-"+pair.key).textContent=euro(price);
+      const change=Number(ticker.price_change_24h),previous=price-change;
+      const percent=previous>0?change/previous*100:NaN;
+      $("change-"+pair.key).textContent=Number.isFinite(percent)?(percent>=0?"+":"")+number(percent,2)+"% 24h":"Prezzo aggiornato";
       count++;
     }
-    if (count !== 3) throw new Error("Uno o più ticker non disponibili");
-    const time = payload.metadata?.timestamp ? new Date(payload.metadata.timestamp) : new Date();
-    $("market-updated").textContent = "Ultimo aggiornamento: " + time.toLocaleTimeString("it-IT");
-    marketStatus.textContent = "Feed Revolut X collegato";
-    status.textContent = "Backend online · Mercato collegato";
-  } catch (error) {
-    marketStatus.textContent = "Feed di mercato non disponibile";
-    status.textContent = "Backend online · Dati di mercato non disponibili";
-    $("market-updated").textContent = "Nessun prezzo mostrato: riproveremo automaticamente.";
-    console.warn("TradingAI market:", error);
+    if(count!==3)throw new Error("Ticker mancanti");
+    const time=payload.metadata?.timestamp?new Date(payload.metadata.timestamp):new Date();
+    $("market-updated").textContent="Ultimo aggiornamento: "+time.toLocaleTimeString("it-IT");
+    $("market-status").textContent="Feed Revolut X collegato";
+    $("connection-status").textContent="Backend online · Mercato collegato";
+    renderPaper();
+  }catch(error){
+    $("market-status").textContent="Feed di mercato non disponibile";
+    $("connection-status").textContent="Backend online · Dati di mercato non disponibili";
+    $("market-updated").textContent="Nessun prezzo nuovo: riproveremo automaticamente.";
+    console.warn("TradingAI market:",error);
   }
 }
-$("save-settings").addEventListener("click", async () => {
-  const amount = Number($("starting-balance").value);
-  if (!Number.isFinite(amount) || amount < 100) {
-    $("save-message").textContent = "Inserisci un importo valido (minimo 100 €).";
-    return;
+async function processClosedCandle(pair,candle,ind,signal){
+  if(!paperState.enabled)return;
+  const key=pair.key,position=paperState.positions[key];
+  const high=Number(candle.high),low=Number(candle.low),close=Number(candle.close);
+  if(position){
+    let exitPrice=null,reason="";
+    if(low<=position.stop){exitPrice=position.stop;reason="STOP LOSS";}
+    else if(high>=position.target){exitPrice=position.target;reason="TAKE PROFIT";}
+    else if(signal==="SELL"){exitPrice=close;reason="SEGNALE TECNICO";}
+    if(exitPrice!==null){
+      const executed=exitPrice*(1-SLIPPAGE_RATE);
+      const gross=position.quantity*executed;
+      const fee=gross*FEE_RATE;
+      const pnl=gross-fee-position.entryCost;
+      paperState.cash+=gross-fee;
+      paperState.closedTrades.push({symbol:pair.symbol,pnl,reason,closedAt:timestamp(candle.start)+INTERVAL_MS,entryPrice:position.entryPrice,exitPrice:executed});
+      delete paperState.positions[key];
+    }
+  }else if(signal==="BUY"&&Object.keys(paperState.positions).length<3){
+    const equity=getEquity();
+    const riskBudget=equity*RISK_RATE;
+    const desiredNotional=riskBudget/STOP_LOSS;
+    const notional=Math.min(desiredNotional,paperState.cash/3);
+    if(notional>=10){
+      const entry=close*(1+SLIPPAGE_RATE),quantity=notional/entry,fee=notional*FEE_RATE;
+      const total=notional+fee;
+      if(total<=paperState.cash){
+        paperState.cash-=total;
+        paperState.positions[key]={quantity,entryPrice:entry,entryFee:fee,entryCost:total,stop:entry*(1-STOP_LOSS),target:entry*(1+TAKE_PROFIT),openedAt:timestamp(candle.start)+INTERVAL_MS};
+      }
+    }
   }
-  try {
-    await saveValue("settings", { key: "startingBalance", value: amount });
-    await render();
-    $("save-message").textContent = "Capitale virtuale salvato su questo iPhone/browser.";
-  } catch (error) {
-    $("save-message").textContent = "Impossibile salvare i dati: " + error.message;
-  }
-});
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch((error) => console.warn("Service worker:", error));
-  });
 }
-render().catch((error) => {
-  $("connection-status").textContent = "Archivio locale non disponibile";
-  console.error(error);
+async function loadCandles(){
+  if(loadingCandles)return;loadingCandles=true;
+  try{
+    let valid=0;
+    for(let i=0;i<PAIRS.length;i++){
+      const pair=PAIRS[i];
+      const url=API_BASE+"/candles?symbol="+pair.api+"&interval="+INTERVAL_MINUTES;
+      const response=await fetch(url,{cache:"no-store"});
+      if(!response.ok)throw new Error(pair.symbol+" HTTP "+response.status);
+      const payload=await response.json();
+      if(!Array.isArray(payload.data))throw new Error("Storico non valido: "+pair.symbol);
+      const candles=payload.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
+      latestCandles[pair.key]=candles;
+      const result=renderAnalysis(pair,candles);
+      if(result){
+        valid++;
+        const lastIndex=result.closed.length-1;
+        const lastTime=timestamp(result.closed[lastIndex].start);
+        const previousLast=paperState.lastProcessed[pair.key];
+        if(!previousLast){
+          paperState.lastProcessed[pair.key]=lastTime;
+        }else if(lastTime>previousLast){
+          for(let index=0;index<result.closed.length;index++){
+            const candle=result.closed[index],candleTime=timestamp(candle.start);
+            if(candleTime<=paperState.lastProcessed[pair.key])continue;
+            const ind=calculateIndicators(result.closed,index);
+            const prev=index>0?calculateIndicators(result.closed,index-1):null;
+            await processClosedCandle(pair,candle,ind,getSignal(ind,prev));
+            paperState.lastProcessed[pair.key]=candleTime;
+          }
+        }
+        await persistPaperState();
+      }
+      if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,1200));
+    }
+    $("analysis-status").textContent=valid===3?"Analisi aggiornata su candele orarie chiuse.":"Storico in caricamento: servono almeno 60 candele chiuse per ogni coppia.";
+    renderPaper();
+  }catch(error){
+    $("analysis-status").textContent="Storico candele non disponibile: "+error.message;
+    console.warn("TradingAI candles:",error);
+  }finally{loadingCandles=false;}
+}
+$("save-settings").addEventListener("click",async()=>{
+  const amount=Number($("starting-balance").value);
+  if(!Number.isFinite(amount)||amount<100){$("save-message").textContent="Inserisci un importo valido (minimo 100 €).";return;}
+  try{
+    await saveValue("settings",{key:"startingBalance",value:amount});
+    if(paperState.closedTrades.length===0&&Object.keys(paperState.positions).length===0){
+      paperState=newPaperState(amount);await persistPaperState();
+    }
+    renderPaper();
+    $("save-message").textContent="Capitale virtuale salvato su questo iPhone/browser.";
+  }catch(error){$("save-message").textContent="Impossibile salvare: "+error.message;}
 });
-loadMarket();
-setInterval(loadMarket, 30000);
+$("engine-toggle").addEventListener("click",async()=>{
+  if(!paperState)return;
+  paperState.enabled=!paperState.enabled;
+  if(paperState.enabled){
+    for(const pair of PAIRS){
+      const candles=latestCandles[pair.key]||[];
+      const closed=candles.filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
+      if(closed.length)paperState.lastProcessed[pair.key]=timestamp(closed[closed.length-1].start);
+    }
+    $("analysis-status").textContent="Simulazione avviata. Attenderà una nuova chiusura oraria per il primo segnale.";
+  }
+  await persistPaperState();renderPaper();
+});
+if("serviceWorker"in navigator&&location.protocol!=="file:"){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
+}
+(async()=>{
+  try{await loadPaperState();await loadMarket();await loadCandles();setInterval(loadMarket,30000);setInterval(loadCandles,300000);}
+  catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
+})();

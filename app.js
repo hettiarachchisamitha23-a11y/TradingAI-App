@@ -14,6 +14,8 @@ const $ = (id) => document.getElementById(id);
 let paperState = null;
 let marketPrices = {};
 let latestCandles = {};
+let latestTimeframes = {};
+let journalExpanded = false;
 let loadingCandles = false;
 
 function openDatabase() {
@@ -147,17 +149,55 @@ function calculateIndicators(candles,index=candles.length-1){
   const signal=emaSeries(macd,9);
   return {close:closes[index],rsi:rsi(closes,14,index),sma20:sma(closes,20,index),sma50:sma(closes,50,index),macd:macd[index],macdSignal:signal[index],previousMacd:macd[index-1],previousSignal:signal[index-1]};
 }
-function getSignal(ind,previous){
+function trendContext(candles,intervalMinutes,cutoff=Date.now()){
+  if(!Array.isArray(candles))return null;
+  const closed=candles.filter(c=>timestamp(c.start)+intervalMinutes*60000<=cutoff);
+  if(closed.length<60)return null;
+  const ind=calculateIndicators(closed);
+  if(!ind)return null;
+  return {ind,bull:ind.close>ind.sma20&&ind.sma20>ind.sma50,bear:ind.close<ind.sma20&&ind.sma20<ind.sma50};
+}
+function getMultiContext(pair,candleEnd=Date.now()){
+  const frames=latestTimeframes[pair.key]||{};
+  return {h1:trendContext(frames[60],60,candleEnd),h4:trendContext(frames[240],240,candleEnd)};
+}
+function getSignal(ind,previous,context={}){
   if(!ind||!previous)return "NEUTRAL";
-  // Strategia più reattiva: timeframe 15m, trend + momentum.
-  // Non richiede più un incrocio MACD avvenuto esattamente sull'ultima candela.
-  const bullishTrend=ind.close>ind.sma20 && ind.sma20>ind.sma50;
-  const bearishTrend=ind.close<ind.sma20 && ind.sma20<ind.sma50;
-  const bullishMomentum=ind.macd>ind.macdSignal && ind.rsi>=48 && ind.rsi<=74;
-  const bearishMomentum=ind.macd<ind.macdSignal && ind.rsi<=52;
-  const buy=bullishTrend&&bullishMomentum;
-  const sell=bearishTrend&&bearishMomentum;
+  let buyScore=0,sellScore=0;
+  if(ind.close>ind.sma20)buyScore++;if(ind.sma20>ind.sma50)buyScore++;
+  if(ind.macd>ind.macdSignal)buyScore++;if(ind.rsi>=45&&ind.rsi<=72)buyScore++;
+  if(ind.close<ind.sma20)sellScore++;if(ind.sma20<ind.sma50)sellScore++;
+  if(ind.macd<ind.macdSignal)sellScore++;if(ind.rsi<=55)sellScore++;
+  if(context.h1?.bull)buyScore++;if(context.h1?.bear)sellScore++;
+  if(context.h4?.bull)buyScore++;if(context.h4?.bear)sellScore++;
+  const buy=buyScore>=4&&ind.close>ind.sma20&&ind.macd>ind.macdSignal;
+  const sell=sellScore>=4&&ind.close<ind.sma20&&ind.macd<ind.macdSignal;
   return buy?"BUY":sell?"SELL":"NEUTRAL";
+}
+function renderPriceChart(pair,candles){
+  const host=$("chart-"+pair.key);if(!host)return;
+  const data=candles.slice(-100),closes=data.map(c=>Number(c.close));
+  if(closes.length<2)return;
+  const min=Math.min(...closes),max=Math.max(...closes),range=max-min||1;
+  const x=i=>20+i*(560/(closes.length-1)),y=v=>190-((v-min)/range)*160;
+  const points=arr=>arr.map((v,i)=>x(i).toFixed(1)+","+y(v).toFixed(1)).join(" ");
+  const s20=closes.map((v,i)=>i>=19?sma(closes,20,i):null).map((v,i)=>v===null?null:[i,v]).filter(Boolean);
+  const s50=closes.map((v,i)=>i>=49?sma(closes,50,i):null).map((v,i)=>v===null?null:[i,v]).filter(Boolean);
+  const p=arr=>arr.map(([i,v])=>x(i).toFixed(1)+","+y(v).toFixed(1)).join(" ");
+  host.innerHTML='<svg viewBox="0 0 600 205" role="img" aria-label="Grafico '+pair.symbol+'">'+
+  '<line x1="20" y1="30" x2="580" y2="30" stroke="#29384a"/><line x1="20" y1="110" x2="580" y2="110" stroke="#29384a"/><line x1="20" y1="190" x2="580" y2="190" stroke="#29384a"/>'+
+  '<polyline points="'+p(s50)+'" fill="none" stroke="#d4a85d" stroke-width="2"/><polyline points="'+p(s20)+'" fill="none" stroke="#8baeff" stroke-width="2"/><polyline points="'+points(closes)+'" fill="none" stroke="#57d6a0" stroke-width="2.2"/></svg>'+
+  '<div class="chart-range"><span>Min '+euro(min)+'</span><span>Max '+euro(max)+'</span><span>Ultime '+data.length+' candele 15m</span></div>';
+}
+function renderContext(pair,closed){
+  const el=$("context-"+pair.key);if(!el)return;
+  const end=timestamp(closed[closed.length-1].start)+INTERVAL_MS;
+  const ctx=getMultiContext(pair,end);
+  const last=closed.slice(-50);
+  const support=Math.min(...last.map(c=>Number(c.low)));
+  const resistance=Math.max(...last.map(c=>Number(c.high)));
+  const label=c=>!c?"in caricamento":c.bull?"rialzista":c.bear?"ribassista":"laterale";
+  el.textContent="Trend 1H: "+label(ctx.h1)+" · Trend 4H: "+label(ctx.h4)+" · Supporto 50 candele: "+euro(support)+" · Resistenza: "+euro(resistance);
 }
 function renderAnalysis(pair,candles){
   const now=Date.now();
@@ -169,7 +209,10 @@ function renderAnalysis(pair,candles){
     return null;
   }
   const i=closed.length-1,ind=calculateIndicators(closed,i),prev=calculateIndicators(closed,i-1);
-  const signal=getSignal(ind,prev);
+  const context=getMultiContext(pair,timestamp(closed[i].start)+INTERVAL_MS);
+  const signal=getSignal(ind,prev,context);
+  renderPriceChart(pair,closed);
+  renderContext(pair,closed);
   const badge=$("signal-"+pair.key);
   badge.textContent=signal==="BUY"?"POSSIBILE ACQUISTO":signal==="SELL"?"POSSIBILE VENDITA":"NEUTRALE";
   badge.className="signal "+(signal==="BUY"?"buy":signal==="SELL"?"sell":"neutral");

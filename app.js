@@ -199,6 +199,37 @@ function renderContext(pair,closed){
   const label=c=>!c?"in caricamento":c.bull?"rialzista":c.bear?"ribassista":"laterale";
   el.textContent="Trend 1H: "+label(ctx.h1)+" · Trend 4H: "+label(ctx.h4)+" · Supporto 50 candele: "+euro(support)+" · Resistenza: "+euro(resistance);
 }
+function renderHistoricalTest(pair,closed){
+  const el=$("history-"+pair.key);if(!el)return;
+  const horizon=16,targetRate=0.04,stopRate=0.02;
+  let buys=0,sells=0,target=0,stopped=0,expired=0;
+  for(let i=60;i<closed.length-horizon;i++){
+    const ind=calculateIndicators(closed,i),prev=calculateIndicators(closed,i-1);
+    const end=timestamp(closed[i].start)+INTERVAL_MS;
+    const signal=getSignal(ind,prev,getMultiContext(pair,end));
+    if(signal!=="BUY"&&signal!=="SELL")continue;
+    if(signal==="BUY")buys++;else sells++;
+    const entry=Number(closed[i].close);
+    const stop=signal==="BUY"?entry*(1-stopRate):entry*(1+stopRate);
+    const take=signal==="BUY"?entry*(1+targetRate):entry*(1-targetRate);
+    let outcome="EXPIRED";
+    for(let j=i+1;j<=i+horizon;j++){
+      const high=Number(closed[j].high),low=Number(closed[j].low);
+      if(signal==="BUY"){
+        if(low<=stop){outcome="STOP";break;}
+        if(high>=take){outcome="TARGET";break;}
+      }else{
+        if(high>=stop){outcome="STOP";break;}
+        if(low<=take){outcome="TARGET";break;}
+      }
+    }
+    if(outcome==="TARGET")target++;else if(outcome==="STOP")stopped++;else expired++;
+  }
+  const total=target+stopped+expired;
+  el.textContent=total
+    ?"Confronto storico (ultime "+closed.length+" candele): "+(buys+sells)+" segnali · "+target+" target raggiunti · "+stopped+" stop prima del target · "+expired+" non risolti entro 4 ore. Test teorico lordo, non previsione."
+    :"Confronto storico: nessun segnale completo nel campione disponibile. Servono più dati o condizioni diverse.";
+}
 function renderAnalysis(pair,candles){
   const now=Date.now();
   const closed=candles.filter(c=>timestamp(c.start)+INTERVAL_MS<=now);
@@ -213,6 +244,7 @@ function renderAnalysis(pair,candles){
   const signal=getSignal(ind,prev,context);
   renderPriceChart(pair,closed);
   renderContext(pair,closed);
+  renderHistoricalTest(pair,closed);
   const badge=$("signal-"+pair.key);
   badge.textContent=signal==="BUY"?"POSSIBILE ACQUISTO":signal==="SELL"?"POSSIBILE VENDITA":"NEUTRALE";
   badge.className="signal "+(signal==="BUY"?"buy":signal==="SELL"?"sell":"neutral");

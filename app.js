@@ -40,6 +40,24 @@ async function render() {
   $("pnl").textContent = euro(0);
   $("trade-count").textContent = "0";
 }
+async function checkBackend() {
+  const status = $("connection-status");
+  try {
+    const response = await fetch("https://tradingai-api.hettiarachchisamitha23.workers.dev/health", {
+      method: "GET",
+      cache: "no-store"
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    if (data.app !== "TradingAI" || data.status !== "online") {
+      throw new Error("Risposta backend non valida");
+    }
+    status.textContent = "Backend online · Dati di mercato non collegati";
+  } catch (error) {
+    status.textContent = "Backend non raggiungibile · Dati di mercato non collegati";
+    console.warn("TradingAI backend:", error);
+  }
+}
 function euro(value) {
   return new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(value);
 }
@@ -62,6 +80,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
     navigator.serviceWorker.register("./sw.js").catch((error) => console.warn("Service worker:", error));
   });
 }
+checkBackend();
 render().catch((error) => {
   $("connection-status").textContent = "Archivio locale non disponibile";
   console.error(error);

@@ -33,8 +33,8 @@
       <div class="watch-row"><div><b>SOL / EUR</b><small>Solana</small></div><span class="price-placeholder" id="price-sol">—</span><span class="muted" id="change-sol">In attesa dei dati</span></div>
     </section>
     <section class="panel analysis-panel">
-      <div class="section-head"><div><p class="eyebrow">INTELLIGENZA DI MERCATO</p><h2>Analisi tecnica</h2></div><span class="tag">TIMEFRAME 1H</span></div>
-      <p class="muted analysis-intro">Indicatori calcolati su candele orarie Revolut X. Servono almeno 60 candele valide per una lettura completa.</p>
+      <div class="section-head"><div><p class="eyebrow">INTELLIGENZA DI MERCATO</p><h2>Analisi tecnica</h2></div><span class="tag">TIMEFRAME 15M</span></div>
+      <p class="muted analysis-intro">Indicatori calcolati su candele da 15 minuti Revolut X. Servono almeno 60 candele valide per una lettura completa.</p>
       <div class="analysis-grid">
         <article class="analysis-card"><div class="analysis-title"><b>BTC / EUR</b><span id="signal-btc" class="signal neutral">IN ATTESA</span></div><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-btc">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-btc">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-btc">—</strong></div><small id="analysis-time-btc">Storico non caricato</small></article>
         <article class="analysis-card"><div class="analysis-title"><b>ETH / EUR</b><span id="signal-eth" class="signal neutral">IN ATTESA</span></div><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-eth">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-eth">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-eth">—</strong></div><small id="analysis-time-eth">Storico non caricato</small></article>
@@ -44,10 +44,10 @@
     </section>
     <section class="panel engine-panel">
       <div class="section-head"><div><p class="eyebrow">MOTORE AUTOMATICO</p><h2>Paper trading</h2></div><span class="tag safe">SOLO SIMULAZIONE</span></div>
-      <p class="muted">Il motore può simulare entrate e uscite sui segnali confermati a chiusura della candela oraria. Non invia ordini a Revolut X.</p>
+      <p class="muted">Il motore simula entrate e uscite sui segnali confermati alla chiusura di ogni candela da 15 minuti. Non invia ordini a Revolut X.</p>
       <div class="engine-controls"><div><strong id="engine-status">Motore fermo</strong><small id="engine-detail">Attiva la simulazione quando vuoi iniziare il test.</small></div><button id="engine-toggle" class="button">Avvia simulazione</button></div>
-      <div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + incrocio MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div>
-      <p class="small muted">Parametri iniziali di test, non ottimizzati. Le prime operazioni potranno partire solo dopo la chiusura di una nuova candela oraria e la conferma del segnale.</p>
+      <div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + momentum MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div>
+      <p class="small muted">Parametri iniziali di test, non ottimizzati. Le prime operazioni potranno partire dopo la prossima chiusura di una candela da 15 minuti e la conferma del segnale.</p>
     </section>
     <section class="grid lower">
       <article class="panel">

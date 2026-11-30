@@ -32,16 +32,35 @@
       <div class="watch-row"><div><b>ETH / EUR</b><small>Ethereum</small></div><span class="price-placeholder" id="price-eth">—</span><span class="muted" id="change-eth">In attesa dei dati</span></div>
       <div class="watch-row"><div><b>SOL / EUR</b><small>Solana</small></div><span class="price-placeholder" id="price-sol">—</span><span class="muted" id="change-sol">In attesa dei dati</span></div>
     </section>
+    <section class="panel analysis-panel">
+      <div class="section-head"><div><p class="eyebrow">INTELLIGENZA DI MERCATO</p><h2>Analisi tecnica</h2></div><span class="tag">TIMEFRAME 1H</span></div>
+      <p class="muted analysis-intro">Indicatori calcolati su candele orarie Revolut X. Servono almeno 60 candele valide per una lettura completa.</p>
+      <div class="analysis-grid">
+        <article class="analysis-card"><div class="analysis-title"><b>BTC / EUR</b><span id="signal-btc" class="signal neutral">IN ATTESA</span></div><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-btc">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-btc">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-btc">—</strong></div><small id="analysis-time-btc">Storico non caricato</small></article>
+        <article class="analysis-card"><div class="analysis-title"><b>ETH / EUR</b><span id="signal-eth" class="signal neutral">IN ATTESA</span></div><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-eth">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-eth">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-eth">—</strong></div><small id="analysis-time-eth">Storico non caricato</small></article>
+        <article class="analysis-card"><div class="analysis-title"><b>SOL / EUR</b><span id="signal-sol" class="signal neutral">IN ATTESA</span></div><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-sol">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-sol">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-sol">—</strong></div><small id="analysis-time-sol">Storico non caricato</small></article>
+      </div>
+      <p id="analysis-status" class="small muted" aria-live="polite">In attesa dello storico prezzi.</p>
+    </section>
+    <section class="panel engine-panel">
+      <div class="section-head"><div><p class="eyebrow">MOTORE AUTOMATICO</p><h2>Paper trading</h2></div><span class="tag safe">SOLO SIMULAZIONE</span></div>
+      <p class="muted">Il motore può simulare entrate e uscite sui segnali confermati a chiusura della candela oraria. Non invia ordini a Revolut X.</p>
+      <div class="engine-controls"><div><strong id="engine-status">Motore fermo</strong><small id="engine-detail">Attiva la simulazione quando vuoi iniziare il test.</small></div><button id="engine-toggle" class="button">Avvia simulazione</button></div>
+      <div class="strategy-grid"><div><span>Segnale</span><b>Incrocio SMA 20/50 + RSI + MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div>
+      <p class="small muted">Parametri iniziali di test, non ottimizzati. Le prime operazioni potranno partire solo dopo la chiusura di una nuova candela oraria e la conferma del segnale.</p>
+    </section>
     <section class="grid lower">
       <article class="panel">
         <div class="section-head"><div><p class="eyebrow">SIMULAZIONE</p><h2>Paper trading</h2></div><span class="tag safe">SOLO TEST</span></div>
-        <p class="muted">Il motore non apre operazioni finché non sono disponibili prezzi reali e una strategia verificata.</p>
+        <p class="muted">Capitale virtuale usato esclusivamente dal simulatore. Nessun deposito o ordine reale.</p>
         <div class="field"><label for="starting-balance">Capitale virtuale (€)</label><input id="starting-balance" type="number" min="100" step="100" value="10000"></div>
         <button id="save-settings" class="button">Salva capitale simulato</button>
         <p id="save-message" class="small muted" aria-live="polite"></p>
       </article>
       <article class="panel">
         <div class="section-head"><div><p class="eyebrow">ATTIVITÀ</p><h2>Ultime operazioni</h2></div></div>
+        <div class="indicator-line"><span>Posizioni aperte</span><strong id="open-count">0</strong></div>
+        <div class="indicator-line"><span>Risultato realizzato</span><strong id="realized-pnl">€ 0,00</strong></div>
         <div id="trades-empty" class="empty">Nessuna operazione simulata.</div>
         <div id="trades-list" class="trades-list"></div>
       </article>

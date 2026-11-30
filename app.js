@@ -2,7 +2,7 @@ const DB_NAME = "tradingai-local";
 const DB_VERSION = 1;
 const DEFAULT_BALANCE = 10000;
 const API_BASE = "https://tradingai-api.hettiarachchisamitha23.workers.dev";
-const INTERVAL_MINUTES = 60;
+const INTERVAL_MINUTES = 15;
 const INTERVAL_MS = INTERVAL_MINUTES * 60 * 1000;
 const FEE_RATE = 0.001;
 const SLIPPAGE_RATE = 0.0005;
@@ -96,7 +96,7 @@ function renderPaper() {
   $("open-count").textContent=String(Object.keys(paperState.positions).length);
   $("realized-pnl").textContent=(getRealized()>0?"+":"")+euro(getRealized());
   $("engine-status").textContent=paperState.enabled?"Simulazione attiva":"Motore fermo";
-  $("engine-detail").textContent=paperState.enabled?"In attesa delle prossime chiusure orarie e dei segnali validi.":"La simulazione parte solo quando premi Avvia.";
+  $("engine-detail").textContent=paperState.enabled?"In attesa delle prossime chiusure a 15 minuti e dei segnali validi.":"La simulazione parte solo quando premi Avvia.";
   $("engine-toggle").textContent=paperState.enabled?"Ferma simulazione":"Avvia simulazione";
   const list=$("trades-list");
   list.innerHTML="";
@@ -147,8 +147,14 @@ function calculateIndicators(candles,index=candles.length-1){
 }
 function getSignal(ind,previous){
   if(!ind||!previous)return "NEUTRAL";
-  const buy=ind.sma20>ind.sma50&&ind.rsi>=50&&ind.rsi<=70&&ind.macd>ind.macdSignal&&previous.macd<=previous.macdSignal;
-  const sell=ind.sma20<ind.sma50&&ind.rsi<50&&ind.macd<ind.macdSignal&&previous.macd>=previous.macdSignal;
+  // Strategia più reattiva: timeframe 15m, trend + momentum.
+  // Non richiede più un incrocio MACD avvenuto esattamente sull'ultima candela.
+  const bullishTrend=ind.close>ind.sma20 && ind.sma20>ind.sma50;
+  const bearishTrend=ind.close<ind.sma20 && ind.sma20<ind.sma50;
+  const bullishMomentum=ind.macd>ind.macdSignal && ind.rsi>=48 && ind.rsi<=74;
+  const bearishMomentum=ind.macd<ind.macdSignal && ind.rsi<=52;
+  const buy=bullishTrend&&bullishMomentum;
+  const sell=bearishTrend&&bearishMomentum;
   return buy?"BUY":sell?"SELL":"NEUTRAL";
 }
 function renderAnalysis(pair,candles){
@@ -268,7 +274,7 @@ async function loadCandles(){
       }
       if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,1200));
     }
-    $("analysis-status").textContent=valid===3?"Analisi aggiornata su candele orarie chiuse.":"Storico in caricamento: servono almeno 60 candele chiuse per ogni coppia.";
+    $("analysis-status").textContent=valid===3?"Analisi aggiornata su candele da 15 minuti.":"Storico in caricamento: servono almeno 60 candele chiuse per ogni coppia.";
     renderPaper();
   }catch(error){
     $("analysis-status").textContent="Storico candele non disponibile: "+error.message;
@@ -296,7 +302,7 @@ $("engine-toggle").addEventListener("click",async()=>{
       const closed=candles.filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
       if(closed.length)paperState.lastProcessed[pair.key]=timestamp(closed[closed.length-1].start);
     }
-    $("analysis-status").textContent="Simulazione avviata. Attenderà una nuova chiusura oraria per il primo segnale.";
+    $("analysis-status").textContent="Simulazione avviata. Attenderà la prossima chiusura a 15 minuti per il primo segnale.";
   }
   await persistPaperState();renderPaper();
 });

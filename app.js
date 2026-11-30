@@ -255,7 +255,8 @@ function renderJournal(){
   const list=$("journal-list");
   if(!list)return;
   list.innerHTML="";
-  const entries=(paperState?.journal||[]).slice(-30).reverse();
+  const allEntries=(paperState?.journal||[]);
+  const entries=(journalExpanded?allEntries.slice(-30):allEntries.slice(-5)).reverse();
   $("journal-empty").style.display=entries.length?"none":"block";
   $("journal-count").textContent=String((paperState?.journal||[]).length);
   for(const entry of entries){
@@ -272,6 +273,8 @@ function renderJournal(){
     metrics.textContent="RSI "+number(entry.rsi,1)+" · SMA20 "+euro(entry.sma20)+" · SMA50 "+euro(entry.sma50)+" · MACD "+number(entry.macdDiff,4);
     item.append(top,signal,reason,review,metrics);list.appendChild(item);
   }
+  const toggle=$("journal-toggle");
+  if(toggle){toggle.style.display=allEntries.length>5?"inline-flex":"none";toggle.textContent=journalExpanded?"Mostra solo le ultime 5":"Mostra tutte le decisioni";}
 }
 function addJournalEntry(pair,candle,ind,signal,action,reason,review){
   const entry={
@@ -359,12 +362,17 @@ async function loadCandles(){
     let valid=0;
     for(let i=0;i<PAIRS.length;i++){
       const pair=PAIRS[i];
-      const url=API_BASE+"/candles?symbol="+pair.api+"&interval="+INTERVAL_MINUTES;
-      const response=await fetch(url,{cache:"no-store"});
-      if(!response.ok)throw new Error(pair.symbol+" HTTP "+response.status);
-      const payload=await response.json();
-      if(!Array.isArray(payload.data))throw new Error("Storico non valido: "+pair.symbol);
-      const candles=payload.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
+      const frames={};
+      for(const interval of [15,60,240]){
+        const response=await fetch(API_BASE+"/candles?symbol="+pair.api+"&interval="+interval,{cache:"no-store"});
+        if(!response.ok)throw new Error(pair.symbol+" "+interval+"m HTTP "+response.status);
+        const payload=await response.json();
+        if(!Array.isArray(payload.data))throw new Error("Storico non valido: "+pair.symbol+" "+interval+"m");
+        frames[interval]=payload.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
+        if(interval!==240)await new Promise(resolve=>setTimeout(resolve,350));
+      }
+      latestTimeframes[pair.key]=frames;
+      const candles=frames[15];
       latestCandles[pair.key]=candles;
       const result=renderAnalysis(pair,candles);
       if(result){
@@ -380,7 +388,8 @@ async function loadCandles(){
             if(candleTime<=paperState.lastProcessed[pair.key])continue;
             const ind=calculateIndicators(result.closed,index);
             const prev=index>0?calculateIndicators(result.closed,index-1):null;
-            await processClosedCandle(pair,candle,ind,getSignal(ind,prev));
+            const context=getMultiContext(pair,candleTime+INTERVAL_MS);
+            await processClosedCandle(pair,candle,ind,getSignal(ind,prev,context));
             paperState.lastProcessed[pair.key]=candleTime;
           }
         }
@@ -388,7 +397,7 @@ async function loadCandles(){
       }
       if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,1200));
     }
-    $("analysis-status").textContent=valid===3?"Analisi aggiornata su candele da 15 minuti.":"Storico in caricamento: servono almeno 60 candele chiuse per ogni coppia.";
+    $("analysis-status").textContent=valid===3?"Analisi multi-timeframe aggiornata: 15m per l’ingresso, 1H e 4H per il contesto storico.":"Storico in caricamento: servono almeno 60 candele chiuse per ogni timeframe.";
     renderPaper();
   }catch(error){
     $("analysis-status").textContent="Storico candele non disponibile: "+error.message;
@@ -407,6 +416,7 @@ $("save-settings").addEventListener("click",async()=>{
     $("save-message").textContent="Capitale virtuale salvato su questo iPhone/browser.";
   }catch(error){$("save-message").textContent="Impossibile salvare: "+error.message;}
 });
+$("journal-toggle")?.addEventListener("click",()=>{journalExpanded=!journalExpanded;renderJournal();});
 $("engine-toggle").addEventListener("click",async()=>{
   if(!paperState)return;
   paperState.enabled=!paperState.enabled;

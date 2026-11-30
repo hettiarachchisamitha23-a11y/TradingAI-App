@@ -49,6 +49,12 @@
       <div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + momentum MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div>
       <p class="small muted">Parametri iniziali di test, non ottimizzati. Le prime operazioni potranno partire dopo la prossima chiusura di una candela da 15 minuti e la conferma del segnale.</p>
     </section>
+    <section class="panel journal-panel">
+      <div class="section-head"><div><p class="eyebrow">TRASPARENZA DEL MOTORE</p><h2>Registro decisioni & autovalutazione</h2></div><span class="tag" id="journal-count">0</span></div>
+      <p class="muted journal-intro">Ogni candela da 15 minuti analizzata mentre la simulazione è attiva genera una voce con orario, segnale, motivazione, indicatori e una nota di autovalutazione. È un controllo basato su regole, non apprendimento automatico.</p>
+      <div id="journal-empty" class="empty">Nessuna decisione registrata. Avvia la simulazione e il registro si popolerà alla prossima chiusura di candela.</div>
+      <div id="journal-list" class="journal-list"></div>
+    </section>
     <section class="grid lower">
       <article class="panel">
         <div class="section-head"><div><p class="eyebrow">SIMULAZIONE</p><h2>Capitale virtuale</h2></div><span class="tag safe">SOLO TEST</span></div>

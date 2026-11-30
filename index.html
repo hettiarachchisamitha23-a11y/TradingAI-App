@@ -26,11 +26,11 @@
       <article class="panel metric"><span>Operazioni</span><strong id="trade-count">0</strong><small>Operazioni registrate</small></article>
     </section>
     <section class="panel market-panel">
-      <div class="section-head"><div><p class="eyebrow">MERCATO</p><h2>Watchlist</h2></div><span class="tag">LIVE NON ATTIVO</span></div>
-      <div class="notice"><strong>Feed non configurato</strong><p>Non mostriamo prezzi inventati. Il collegamento a una fonte dati reale verrà aggiunto dopo aver verificato API, autorizzazioni e compatibilità iPhone.</p></div>
-      <div class="watch-row"><div><b>BTC / EUR</b><small>Bitcoin</small></div><span class="price-placeholder">—</span><span class="muted">In attesa dei dati</span></div>
-      <div class="watch-row"><div><b>ETH / EUR</b><small>Ethereum</small></div><span class="price-placeholder">—</span><span class="muted">In attesa dei dati</span></div>
-      <div class="watch-row"><div><b>SOL / EUR</b><small>Solana</small></div><span class="price-placeholder">—</span><span class="muted">In attesa dei dati</span></div>
+      <div class="section-head"><div><p class="eyebrow">MERCATO</p><h2>Watchlist</h2></div><span class="tag safe">DATI LIVE</span></div>
+      <div class="notice"><strong id="market-status">Connessione al mercato in corso…</strong><p id="market-updated">I prezzi provengono dal feed pubblico Revolut X. Aggiornamento automatico periodico.</p></div>
+      <div class="watch-row"><div><b>BTC / EUR</b><small>Bitcoin</small></div><span class="price-placeholder" id="price-btc">—</span><span class="muted" id="change-btc">In attesa dei dati</span></div>
+      <div class="watch-row"><div><b>ETH / EUR</b><small>Ethereum</small></div><span class="price-placeholder" id="price-eth">—</span><span class="muted" id="change-eth">In attesa dei dati</span></div>
+      <div class="watch-row"><div><b>SOL / EUR</b><small>Solana</small></div><span class="price-placeholder" id="price-sol">—</span><span class="muted" id="change-sol">In attesa dei dati</span></div>
     </section>
     <section class="grid lower">
       <article class="panel">

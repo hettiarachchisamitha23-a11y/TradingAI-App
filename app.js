@@ -58,7 +58,9 @@ async function loadMarket() {
       const key = rows[ticker.symbol];
       if (!key || !ticker.last_price) continue;
       $(`price-${key}`).textContent = euro(Number(ticker.last_price));
-      const change = Number(ticker.price_change_perc_24h);
+      const absoluteChange = Number(ticker.price_change_24h);
+      const previousPrice = Number(ticker.last_price) - absoluteChange;
+      const change = Number.isFinite(absoluteChange) && previousPrice > 0 ? (absoluteChange / previousPrice) * 100 : NaN;
       $(`change-${key}`).textContent = Number.isFinite(change) ? `${change >= 0 ? "+" : ""}${change.toFixed(2)}% 24h` : "Prezzo aggiornato";
       count++;
     }

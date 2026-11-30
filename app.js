@@ -1,6 +1,7 @@
 const DB_NAME = "tradingai-local";
 const DB_VERSION = 1;
 const DEFAULT_BALANCE = 10000;
+const API_BASE = "https://tradingai-api.hettiarachchisamitha23.workers.dev";
 const $ = (id) => document.getElementById(id);
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -40,26 +41,38 @@ async function render() {
   $("pnl").textContent = euro(0);
   $("trade-count").textContent = "0";
 }
-async function checkBackend() {
-  const status = $("connection-status");
-  try {
-    const response = await fetch("https://tradingai-api.hettiarachchisamitha23.workers.dev/health", {
-      method: "GET",
-      cache: "no-store"
-    });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const data = await response.json();
-    if (data.app !== "TradingAI" || data.status !== "online") {
-      throw new Error("Risposta backend non valida");
-    }
-    status.textContent = "Backend online · Dati di mercato non collegati";
-  } catch (error) {
-    status.textContent = "Backend non raggiungibile · Dati di mercato non collegati";
-    console.warn("TradingAI backend:", error);
-  }
-}
 function euro(value) {
-  return new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(value);
+  return new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR", maximumFractionDigits: value < 1 ? 4 : 2 }).format(value);
+}
+async function loadMarket() {
+  const status = $("connection-status");
+  const marketStatus = $("market-status");
+  try {
+    const response = await fetch(API_BASE + "/market", { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const payload = await response.json();
+    if (!Array.isArray(payload.data)) throw new Error("Formato dati non valido");
+    const rows = { "BTC/EUR": "btc", "ETH/EUR": "eth", "SOL/EUR": "sol" };
+    let count = 0;
+    for (const ticker of payload.data) {
+      const key = rows[ticker.symbol];
+      if (!key || !ticker.last_price) continue;
+      $(`price-${key}`).textContent = euro(Number(ticker.last_price));
+      const change = Number(ticker.price_change_perc_24h);
+      $(`change-${key}`).textContent = Number.isFinite(change) ? `${change >= 0 ? "+" : ""}${change.toFixed(2)}% 24h` : "Prezzo aggiornato";
+      count++;
+    }
+    if (count !== 3) throw new Error("Uno o più ticker non disponibili");
+    const time = payload.metadata?.timestamp ? new Date(payload.metadata.timestamp) : new Date();
+    $("market-updated").textContent = "Ultimo aggiornamento: " + time.toLocaleTimeString("it-IT");
+    marketStatus.textContent = "Feed Revolut X collegato";
+    status.textContent = "Backend online · Mercato collegato";
+  } catch (error) {
+    marketStatus.textContent = "Feed di mercato non disponibile";
+    status.textContent = "Backend online · Dati di mercato non disponibili";
+    $("market-updated").textContent = "Nessun prezzo mostrato: riproveremo automaticamente.";
+    console.warn("TradingAI market:", error);
+  }
 }
 $("save-settings").addEventListener("click", async () => {
   const amount = Number($("starting-balance").value);
@@ -80,8 +93,9 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
     navigator.serviceWorker.register("./sw.js").catch((error) => console.warn("Service worker:", error));
   });
 }
-checkBackend();
 render().catch((error) => {
   $("connection-status").textContent = "Archivio locale non disponibile";
   console.error(error);
 });
+loadMarket();
+setInterval(loadMarket, 30000);

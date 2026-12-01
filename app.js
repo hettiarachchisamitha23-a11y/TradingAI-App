@@ -521,6 +521,77 @@ $("save-settings").addEventListener("click",async()=>{
     $("save-message").textContent="Capitale virtuale salvato su questo iPhone/browser.";
   }catch(error){$("save-message").textContent="Impossibile salvare: "+error.message;}
 });
+// Cloud migration: one initial write, then read-only until single-writer engine is implemented.
+let cloudToken="", cloudBusy=false, cloudConnected=false, cloudGeneration=0;
+function cloudStatus(message){$("sync-status").textContent=message;}
+function renderCloudState(data){
+  const list=$("sync-portfolio");
+  list.replaceChildren();
+  if(!data.exists){list.textContent="Archivio cloud ancora vuoto.";return;}
+  const state=data.state;
+  const summary=document.createElement("p");
+  summary.textContent="Revisione "+data.revision+" · Posizioni aperte: "+Object.keys(state.positions).length+" · Operazioni chiuse: "+state.closedTrades.length+" · Decisioni: "+state.journal.length;
+  list.append(summary);
+  const realized=document.createElement("p");
+  realized.textContent="Risultato realizzato: "+euro(state.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0));
+  list.append(realized);
+  for(const [key,pos] of Object.entries(state.positions)){
+    const row=document.createElement("div");
+    row.className="trade";
+    const left=document.createElement("span"),right=document.createElement("span");
+    left.textContent=key.toUpperCase()+" · Entrata "+euro(pos.entryPrice);
+    right.textContent="SL "+euro(pos.stop)+" · TP "+euro(pos.target);
+    row.append(left,right);list.append(row);
+  }
+  for(const trade of state.closedTrades.slice(-8).reverse()){
+    const row=document.createElement("div");row.className="trade";
+    row.textContent=trade.symbol+" · "+trade.reason+" · "+euro(trade.pnl);
+    list.append(row);
+  }
+}
+async function cloudRequest(method,token,body){
+  const response=await fetch(API_BASE+"/paper/state",{
+    method,cache:"no-store",headers:{"Authorization":"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},
+    ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)
+  });
+  const data=await response.json();
+  if(!response.ok)throw new Error(response.status===409?"Archivio già presente: nessuna sovrascrittura eseguita.":(data.error||"HTTP "+response.status));
+  return data;
+}
+async function cloudAction(initialize=false,refresh=false){
+  if(cloudBusy)return;
+  if(!paperState||paperState.enabled){if(!refresh)cloudStatus("Ferma prima il motore locale.");return;}
+  const token=refresh?cloudToken:($("sync-token").value.trim()||cloudToken);
+  if(!token){if(!refresh)cloudStatus("Inserisci il token privato.");return;}
+  if(initialize&&(!Object.keys(paperState.positions).length&&!paperState.closedTrades.length&&!paperState.journal.length)){cloudStatus("Archivio locale vuoto: usa il dispositivo originale.");return;}
+  if(initialize&&!confirm("Trasferire lo storico di questo dispositivo nel cloud? Non verranno sovrascritti archivi esistenti."))return;
+  cloudBusy=true;
+  const generation=cloudGeneration;
+  $("engine-toggle").disabled=true;
+  try{
+    if(initialize){
+      const snapshot=structuredClone(paperState);
+      snapshot.enabled=false;
+      await cloudRequest("PUT",token,{revision:0,state:snapshot});
+    }
+    const data=await cloudRequest("GET",token);
+    if(generation!==cloudGeneration)return;
+    cloudToken=token;cloudConnected=true;
+    $("sync-token").value="";
+    renderCloudState(data);
+    cloudStatus(data.exists?"Archivio cloud letto · sola consultazione · aggiornato "+data.updatedAt:"Archivio cloud vuoto. Trasferisci i dati dall'iPhone.");
+  }catch(error){if(generation===cloudGeneration)cloudStatus("Errore cloud: "+error.message);}
+  finally{cloudBusy=false;$("engine-toggle").disabled=cloudConnected;}
+}
+$("sync-read")?.addEventListener("click",()=>cloudAction());
+$("sync-initialize")?.addEventListener("click",()=>cloudAction(true));
+$("sync-disconnect")?.addEventListener("click",()=>{
+  cloudGeneration++;cloudToken="";cloudConnected=false;
+  $("sync-token").value="";$("sync-portfolio").replaceChildren();
+  $("engine-toggle").disabled=cloudBusy;
+  cloudStatus("Disconnesso. Archivio locale invariato.");
+});
+setInterval(()=>{if(cloudConnected)cloudAction(false,true);},30000);
 $("export-paper-state")?.addEventListener("click",async()=>{
   const status=$("export-status");
   try{
@@ -548,7 +619,7 @@ $("export-paper-state")?.addEventListener("click",async()=>{
 });
 $("journal-toggle")?.addEventListener("click",()=>{journalExpanded=!journalExpanded;renderJournal();});
 $("engine-toggle").addEventListener("click",async()=>{
-  if(!paperState)return;
+  if(!paperState||cloudConnected||cloudBusy)return;
   paperState.enabled=!paperState.enabled;
   if(paperState.enabled){
     for(const pair of PAIRS){

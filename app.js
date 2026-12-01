@@ -392,7 +392,12 @@ async function requestCandles(pair,interval){
   let lastError=null;
   for(let attempt=0;attempt<2;attempt++){
     try{
-      const response=await fetch(API_BASE+"/candles?symbol="+pair.api+"&interval="+interval,{cache:"no-store"});
+      const controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),10000);
+      let response;
+      try{
+        response=await fetch(API_BASE+"/candles?symbol="+pair.api+"&interval="+interval,{cache:"no-store",signal:controller.signal});
+      }finally{clearTimeout(timeout);}
       if(!response.ok)throw new Error("HTTP "+response.status);
       const payload=await response.json();
       if(!Array.isArray(payload.data))throw new Error("Formato storico non valido");
@@ -407,67 +412,81 @@ async function requestCandles(pair,interval){
 async function loadCandles(){
   if(loadingCandles)return;loadingCandles=true;
   const errors=[];
-  let valid=0,contextReady=0;
+  let valid=0,contextReady=0,processedCandles=0;
   try{
     for(let i=0;i<PAIRS.length;i++){
       const pair=PAIRS[i];
-      const frames={15:[],60:[],240:[]};
+      // Mantiene l'ultimo contesto 1H/4H valido mentre aggiorna il timeframe operativo.
+      const previousFrames=latestTimeframes[pair.key]||{};
+      const frames={15:[],60:previousFrames[60]||[],240:previousFrames[240]||[]};
       try{
-        // Prima il timeframe operativo: l'analisi base resta indipendente dai timeframe superiori.
         frames[15]=await requestCandles(pair,15);
         latestCandles[pair.key]=frames[15];
         latestTimeframes[pair.key]=frames;
-        renderAnalysis(pair,frames[15]);
       }catch(error){
         errors.push(pair.symbol+" 15m: "+error.message);
         $("signal-"+pair.key).textContent="DATI NON DISPONIBILI";
         $("signal-"+pair.key).className="signal neutral";
-        $("analysis-time-"+pair.key).textContent="Nuovo tentativo automatico al prossimo aggiornamento";
+        $("analysis-time-"+pair.key).textContent="Nessuna valutazione: storico 15m non ricevuto";
         continue;
       }
 
-      // 1H e 4H sono dati di contesto: se falliscono non annullano il timeframe 15m.
-      for(const interval of [60,240]){
-        try{
-          frames[interval]=await requestCandles(pair,interval);
-          if(frames[interval].length>=60)contextReady++;
-        }catch(error){
-          errors.push(pair.symbol+" "+interval+"m: "+error.message);
-          frames[interval]=[];
-        }
-        latestTimeframes[pair.key]=frames;
-        await new Promise(resolve=>setTimeout(resolve,300));
-      }
-
-      const result=renderAnalysis(pair,frames[15]);
-      if(result){
+      // Valuta subito la nuova candela 15m: non aspetta le richieste 1H/4H.
+      const closed15=frames[15].filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
+      if(closed15.length>=60){
         valid++;
-        const lastIndex=result.closed.length-1;
-        const lastTime=timestamp(result.closed[lastIndex].start);
+        const lastIndex=closed15.length-1;
+        const lastTime=timestamp(closed15[lastIndex].start);
         const previousLast=paperState.lastProcessed[pair.key];
         if(!previousLast){
           paperState.lastProcessed[pair.key]=lastTime;
         }else if(lastTime>previousLast){
-          for(let index=0;index<result.closed.length;index++){
-            const candle=result.closed[index],candleTime=timestamp(candle.start);
+          for(let index=0;index<closed15.length;index++){
+            const candle=closed15[index],candleTime=timestamp(candle.start);
             if(candleTime<=paperState.lastProcessed[pair.key])continue;
-            const ind=calculateIndicators(result.closed,index);
-            const prev=index>0?calculateIndicators(result.closed,index-1):null;
+            const ind=calculateIndicators(closed15,index);
+            const prev=index>0?calculateIndicators(closed15,index-1):null;
             const context=getMultiContext(pair,candleTime+INTERVAL_MS);
-            await processClosedCandle(pair,candle,ind,getSignal(ind,prev,context));
+            const signal=getSignal(ind,prev,context);
+            if(paperState.enabled)processedCandles++;
+            await processClosedCandle(pair,candle,ind,signal);
             paperState.lastProcessed[pair.key]=candleTime;
           }
+          await persistPaperState();
         }
-        await persistPaperState();
       }
-      if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,700));
+      renderAnalysis(pair,frames[15]);
+
+      // I timeframe superiori aggiornano il contesto per la prossima valutazione,
+      // ma non possono bloccare o annullare la valutazione 15m già eseguita.
+      for(const interval of [60,240]){
+        try{
+          const higher=await requestCandles(pair,interval);
+          if(higher.length>=60)contextReady++;
+          frames[interval]=higher;
+        }catch(error){
+          errors.push(pair.symbol+" "+interval+"m: "+error.message);
+        }
+        latestTimeframes[pair.key]=frames;
+        await new Promise(resolve=>setTimeout(resolve,200));
+      }
+      renderAnalysis(pair,frames[15]);
+      await persistPaperState();
+      if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,500));
     }
+
+    const engine=paperState.enabled?"Motore attivo":"Motore fermo: i segnali sono analizzati ma non vengono registrate operazioni";
     if(valid===3&&errors.length===0&&contextReady>=6){
-      $("analysis-status").textContent="Analisi aggiornata: ingressi 15m, contesto 1H e 4H disponibili.";
+      $("analysis-status").textContent="Analisi aggiornata: "+engine+". Ingressi 15m, contesto 1H/4H disponibile.";
     }else if(valid>0){
-      $("analysis-status").textContent="Analisi 15m disponibile per "+valid+"/3 coppie. "+(errors.length?"Contesto o coppie mancanti: "+errors.join(" · "):"Alcuni timeframe superiori sono ancora in caricamento.");
+      $("analysis-status").textContent="Analisi 15m valida per "+valid+"/3 coppie. "+engine+". "+(errors.length?"Errori: "+errors.join(" · "):"Contesto superiore parzialmente disponibile.");
     }else{
-      $("analysis-status").textContent="Storico 15m temporaneamente non disponibile. L'app riproverà automaticamente.";
+      $("analysis-status").textContent="Nessuna decisione: storico 15m non disponibile. Il sistema riproverà automaticamente.";
+    }
+    if(paperState.enabled&&processedCandles===0&&valid>0){
+      $("analysis-status").textContent+=" Nessuna nuova candela 15m chiusa da elaborare: il motore attende la prossima chiusura.";
+    }else if(paperState.enabled&&processedCandles>0){
+      $("analysis-status").textContent+=" Elaborate "+processedCandles+" nuove candele per la simulazione.";
     }
     renderPaper();
   }catch(error){

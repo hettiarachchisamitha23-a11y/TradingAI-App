@@ -108,7 +108,7 @@ function renderPaper() {
   $("realized-pnl").textContent=(getRealized()>0?"+":"")+euro(getRealized());
   $("engine-status").textContent=startQueued?"Avvio richiesto · conclusione analisi in corso":restorePending?"Ripristino sessione…":cloudFault?"Motore locale sospeso":cloudWriter?(Date.now()<cloudLeaseUntil?"Motore locale operativo":"Sessione locale scaduta"):cloudConnected?"Motore locale fermo · sola lettura":"Collega il cloud";
   showRemoteState();
-  $("engine-detail").textContent=cloudStopRequested?"Arresto richiesto: conclusione del salvataggio in corso.":cloudWriter?"Salvataggio cloud automatico alla conclusione di ogni coppia elaborata.":cloudConnected?"Stai consultando l’archivio centrale. Nessuna operazione viene eseguita da questa sessione.":"Collega prima l’archivio cloud. La copia locale originale non viene modificata.";
+  $("engine-detail").textContent=engineMessage|| (cloudStopRequested?"Arresto richiesto: conclusione del salvataggio in corso.":cloudWriter?"Salvataggio cloud automatico alla conclusione di ogni coppia elaborata.":cloudConnected?"Stai consultando l’archivio centrale. Nessuna operazione viene eseguita da questa sessione.":"Collega prima l’archivio cloud. La copia locale originale non viene modificata.");
   $("engine-toggle").textContent=cloudStopRequested?"Arresto in corso…":startQueued?"Avvio in corso…":cloudWriter?"Ferma simulazione cloud":"Avvia simulazione cloud";
   $("engine-toggle").disabled=!cloudConnected||cloudBusy||restorePending||cloudStopRequested||cloudFault||startQueued||(!cloudWriter&&!cloudOperateAllowed);
   const operate=$("sync-operate");if(operate){operate.disabled=!cloudConnected||cloudWriter||cloudFault||cloudBusy;operate.checked=cloudOperateAllowed;}
@@ -548,6 +548,7 @@ function readCloudSession(){try{return JSON.parse(sessionStorage.getItem(SESSION
 const priorCloudSession=readCloudSession();
 const cloudOwner=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 let remoteEngine=null,remoteCheckedAt=0,remoteReadFailed=false,restorePending=false,startQueued=false;
+let engineMessage="",claimPending=false;
 function rememberCloudSession(resume=false){
   try{if($("sync-remember")?.checked&&cloudToken){sessionStorage.setItem(SESSION_KEY,JSON.stringify({token:cloudToken,owner:cloudOwner,resume:!!resume}));}
   else sessionStorage.removeItem(SESSION_KEY);}catch(e){cloudStatus("Memoria sessione non disponibile: "+e.message);}
@@ -563,6 +564,7 @@ function showRemoteState(){
 
 const CLOUD_LEASE_MS=300000;
 function cloudStatus(message){$("sync-status").textContent=message;}
+function engineNotice(message){engineMessage=message;cloudStatus(message);renderPaper();}
 function renderCloudState(data){
   const list=$("sync-portfolio");list.replaceChildren();
   if(!data.exists){list.textContent="Archivio cloud vuoto.";remoteEngine=null;showRemoteState();return;}
@@ -604,7 +606,9 @@ function engineDiagnostic(event,error){
 function transientCloudError(e){return e?.name==="AbortError"||e instanceof TypeError||e?.status===429||e?.status>=500;}
 async function cloudFailure(error){
   engineDiagnostic("SUSPENDED",error);
-  cloudWriter=false;cloudFault=true;cloudStopRequested=false;cloudOperateAllowed=false;restorePending=false;remoteReadFailed=true;rememberCloudSession(false);showRemoteState();
+  engineMessage="Motore sospeso: "+(error?.name==="AbortError"?"timeout di rete":error instanceof TypeError?"connessione non disponibile":error?.message||"errore non identificato");
+  const preserveClaim=claimPending&&!error?.conflict&&transientCloudError(error);claimPending=false;
+  cloudWriter=false;cloudFault=true;cloudStopRequested=false;cloudOperateAllowed=false;restorePending=false;remoteReadFailed=true;rememberCloudSession(preserveClaim);showRemoteState();
   const candidate=structuredClone(paperState);candidate.enabled=false;
   paperState.enabled=false;
   try{await saveValue("settings",{key:"cloudRecovery",value:{revision:cloudRevision,state:candidate,time:Date.now()}});}catch(e){console.warn("Cloud recovery:",e);}
@@ -675,11 +679,26 @@ async function cloudAction(initialize=false,refresh=false){
   }catch(error){remoteReadFailed=true;showRemoteState();cloudStatus("Errore cloud: "+error.message);}
   finally{cloudBusy=false;renderPaper();}
 }
+async function confirmClaim(snapshot){
+  engineNotice("Avvio: verifica della scrittura confermata…");
+  let last;
+  for(let n=0;n<3;n++){
+    try{
+      const check=await cloudRequest("GET",cloudToken);
+      if(check.revision!==cloudRevision||check.state?.syncOwner!==cloudOwner||check.state?.syncLeaseUntil!==snapshot.syncLeaseUntil||!check.state?.enabled){
+        const e=Error("Sessione non confermata: revisione o proprietario differente");e.conflict=true;throw e;
+      }
+      return check;
+    }catch(e){last=e;if(e.conflict||!transientCloudError(e))throw e;engineDiagnostic("CLAIM_CONFIRM_RETRY",e);await new Promise(r=>setTimeout(r,1000));}
+  }
+  throw last;
+}
 async function toggleCloudEngine(confirmed=false){
-  if(!cloudConnected||cloudBusy||cloudFault||(!cloudWriter&&!cloudOperateAllowed))return;
+  if(!cloudConnected||cloudBusy||cloudFault||(!cloudWriter&&!cloudOperateAllowed)){engineNotice("Avvio non disponibile: "+(!cloudConnected?"collega il cloud":cloudBusy?"sincronizzazione in corso":cloudFault?"rileggi archivio cloud dopo errore":"abilita questo dispositivo"));engineDiagnostic("START_REJECTED");return;}
+  engineMessage="";
   if(cloudWriter)rememberCloudSession(false);
   if(!cloudWriter&&!confirmed&&Object.keys(paperState.positions).length&&!confirm("Riprendere la simulazione dalle prossime candele chiuse? Le candele trascorse durante la pausa non verranno simulate retroattivamente; le posizioni già aperte rimangono nel portafoglio."))return;
-  if(loadingCandles){if(cloudWriter){cloudStopRequested=true;cloudStatus("Arresto richiesto. Salvataggio in corso.");}else{startQueued=true;cloudStatus("Avvio richiesto: conclusione della richiesta dati in corso.");}renderPaper();return;}
+  if(loadingCandles){if(cloudWriter){cloudStopRequested=true;cloudStatus("Arresto richiesto. Salvataggio in corso.");}else{startQueued=true;engineNotice("Avvio richiesto: conclusione della richiesta dati in corso.");}renderPaper();return;}
   cloudBusy=true;renderPaper();
   try{
     if(cloudWriter){
@@ -687,12 +706,13 @@ async function toggleCloudEngine(confirmed=false){
       snapshot.enabled=false;delete snapshot.syncOwner;delete snapshot.syncLeaseUntil;
       await writeCloudSnapshot(snapshot);
       paperState=snapshot;cloudWriter=false;cloudLeaseUntil=0;cloudOperateAllowed=false;rememberCloudSession(false);
-      engineDiagnostic("STOPPED");cloudStatus("Motore fermato · archivio salvato · revisione "+cloudRevision);
+      engineMessage="";engineDiagnostic("STOPPED");cloudStatus("Motore fermato · archivio salvato · revisione "+cloudRevision);
     }else{
+      engineNotice("Avvio: controllo archivio cloud…");
       const data=await cloudRequest("GET",cloudToken);
       if(!data.exists)throw Error("Archivio cloud non disponibile");
       if(Number(data.state.syncLeaseUntil)>Date.now()&&data.state.syncOwner!==cloudOwner){
-        cloudStatus("Un'altra sessione è operativa. Fermala sul dispositivo originale o attendi la scadenza.");return;
+        engineNotice("Avvio rifiutato: altra sessione valida fino alle "+new Date(Number(data.state.syncLeaseUntil)).toLocaleTimeString("it-IT")+".");engineDiagnostic("START_REJECTED_OTHER_OWNER");return;
       }
       applyCloud(data);
       const snapshot=structuredClone(paperState);
@@ -700,11 +720,11 @@ async function toggleCloudEngine(confirmed=false){
       const lastClosedStart=Math.floor(Date.now()/INTERVAL_MS)*INTERVAL_MS-INTERVAL_MS;
       for(const pair of PAIRS){snapshot.lastProcessed[pair.key]=Math.max(snapshot.lastProcessed[pair.key]||0,lastClosedStart);}
       snapshot.enabled=true;snapshot.syncOwner=cloudOwner;snapshot.syncLeaseUntil=Date.now()+CLOUD_LEASE_MS;
+      engineNotice("Avvio: acquisizione sessione…");
       await writeCloudSnapshot(snapshot);
-      // Check roundtrip: server must preserve lease metadata.
-      const check=await cloudRequest("GET",cloudToken);
-      if(check.revision!==cloudRevision||check.state?.syncOwner!==cloudOwner||check.state?.syncLeaseUntil!==snapshot.syncLeaseUntil)throw Error("Protezione sessione non confermata dal server");
-      cloudWriter=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;rememberCloudSession(true);
+      claimPending=true;rememberCloudSession(true);
+      const check=await confirmClaim(snapshot);
+      cloudWriter=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;claimPending=false;rememberCloudSession(true);engineMessage="";
       engineDiagnostic("STARTED");cloudStatus("Motore cloud operativo · revisione "+cloudRevision);
     }
   }catch(error){await cloudFailure(error);}
@@ -732,8 +752,9 @@ async function restoreCloudSession(){
     snapshot.syncOwner=cloudOwner;
     snapshot.syncLeaseUntil=Date.now()+CLOUD_LEASE_MS;
     await writeCloudSnapshot(snapshot);
-    const check=await cloudRequest("GET",cloudToken);
-    if(check.revision!==cloudRevision||check.state?.syncOwner!==cloudOwner||check.state?.syncLeaseUntil!==snapshot.syncLeaseUntil)throw Error("Ripristino non confermato");
+    claimPending=true;rememberCloudSession(true);
+    const check=await confirmClaim(snapshot);
+    claimPending=false;engineMessage="";
     cloudWriter=true;cloudOperateAllowed=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;
     rememberCloudSession(true);engineDiagnostic("RESTORED");cloudStatus("Sessione operativa ripristinata · revisione "+cloudRevision);
   }catch(error){await cloudFailure(error);}
@@ -760,7 +781,7 @@ $("sync-disconnect")?.addEventListener("click",()=>{
   cloudStatus("Disconnesso. Archivio locale originale invariato.");renderPaper();
 });
 setInterval(async()=>{
-  if(cloudBusy||!cloudConnected||cloudFault||(cloudWriter&&loadingCandles))return;
+  if(cloudBusy||startQueued||!cloudConnected||cloudFault||(cloudWriter&&loadingCandles))return;
   if(cloudWriter){
     cloudBusy=true;renderPaper();
     try{await saveCloudState();}catch(e){console.warn(e);}finally{cloudBusy=false;renderPaper();}

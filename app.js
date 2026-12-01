@@ -413,40 +413,20 @@ async function loadCandles(){
       const pair=PAIRS[i];
       const frames={15:[],60:[],240:[]};
       try{
-        // Il timeframe operativo viene caricato per primo e non dipende dagli altri.
+        // Prima il timeframe operativo: l'analisi base resta indipendente dai timeframe superiori.
         frames[15]=await requestCandles(pair,15);
         latestCandles[pair.key]=frames[15];
         latestTimeframes[pair.key]=frames;
-        const result=renderAnalysis(pair,frames[15]);
-        if(result){
-          valid++;
-          const lastIndex=result.closed.length-1;
-          const lastTime=timestamp(result.closed[lastIndex].start);
-          const previousLast=paperState.lastProcessed[pair.key];
-          if(!previousLast){
-            paperState.lastProcessed[pair.key]=lastTime;
-          }else if(lastTime>previousLast){
-            for(let index=0;index<result.closed.length;index++){
-              const candle=result.closed[index],candleTime=timestamp(candle.start);
-              if(candleTime<=paperState.lastProcessed[pair.key])continue;
-              const ind=calculateIndicators(result.closed,index);
-              const prev=index>0?calculateIndicators(result.closed,index-1):null;
-              const context=getMultiContext(pair,candleTime+INTERVAL_MS);
-              await processClosedCandle(pair,candle,ind,getSignal(ind,prev,context));
-              paperState.lastProcessed[pair.key]=candleTime;
-            }
-          }
-          await persistPaperState();
-        }
+        renderAnalysis(pair,frames[15]);
       }catch(error){
         errors.push(pair.symbol+" 15m: "+error.message);
-        $( "signal-"+pair.key ).textContent="DATI NON DISPONIBILI";
-        $( "signal-"+pair.key ).className="signal neutral";
-        $( "analysis-time-"+pair.key ).textContent="Nuovo tentativo automatico al prossimo aggiornamento";
+        $("signal-"+pair.key).textContent="DATI NON DISPONIBILI";
+        $("signal-"+pair.key).className="signal neutral";
+        $("analysis-time-"+pair.key).textContent="Nuovo tentativo automatico al prossimo aggiornamento";
         continue;
       }
 
-      // 1H e 4H arricchiscono il contesto, ma un loro errore non blocca l'analisi 15m.
+      // 1H e 4H sono dati di contesto: se falliscono non annullano il timeframe 15m.
       for(const interval of [60,240]){
         try{
           frames[interval]=await requestCandles(pair,interval);
@@ -458,9 +438,27 @@ async function loadCandles(){
         latestTimeframes[pair.key]=frames;
         await new Promise(resolve=>setTimeout(resolve,300));
       }
-      const closed15=frames[15].filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
-      if(closed15.length>=60){
-        renderAnalysis(pair,frames[15]);
+
+      const result=renderAnalysis(pair,frames[15]);
+      if(result){
+        valid++;
+        const lastIndex=result.closed.length-1;
+        const lastTime=timestamp(result.closed[lastIndex].start);
+        const previousLast=paperState.lastProcessed[pair.key];
+        if(!previousLast){
+          paperState.lastProcessed[pair.key]=lastTime;
+        }else if(lastTime>previousLast){
+          for(let index=0;index<result.closed.length;index++){
+            const candle=result.closed[index],candleTime=timestamp(candle.start);
+            if(candleTime<=paperState.lastProcessed[pair.key])continue;
+            const ind=calculateIndicators(result.closed,index);
+            const prev=index>0?calculateIndicators(result.closed,index-1):null;
+            const context=getMultiContext(pair,candleTime+INTERVAL_MS);
+            await processClosedCandle(pair,candle,ind,getSignal(ind,prev,context));
+            paperState.lastProcessed[pair.key]=candleTime;
+          }
+        }
+        await persistPaperState();
       }
       if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,700));
     }

@@ -240,9 +240,10 @@ function renderAnalysis(pair,candles){
   const now=Date.now();
   const closed=candles.filter(c=>timestamp(c.start)+INTERVAL_MS<=now);
   if(closed.length<60){
-    $("signal-"+pair.key).textContent="DATI INSUFFICIENTI";
-    $("signal-"+pair.key).className="signal neutral";
-    $("analysis-time-"+pair.key).textContent=closed.length+" / 60 candele chiuse";
+    const insufficientBadge=$("signal-"+pair.key);
+    if(insufficientBadge){insufficientBadge.textContent="DATI INSUFFICIENTI";insufficientBadge.className="signal neutral";}
+    const insufficientTime=$("analysis-time-"+pair.key);
+    if(insufficientTime)insufficientTime.textContent=closed.length+" / 60 candele chiuse";
     return null;
   }
   const i=closed.length-1,ind=calculateIndicators(closed,i),prev=calculateIndicators(closed,i-1);
@@ -252,6 +253,7 @@ function renderAnalysis(pair,candles){
   renderContext(pair,closed);
   renderHistoricalTest(pair,closed);
   const badge=$("signal-"+pair.key);
+  if(!badge){console.warn("TradingAI: badge analisi mancante",pair.key);return null;}
   badge.textContent=signal==="BUY"?"POSSIBILE ACQUISTO":signal==="SELL"?"POSSIBILE VENDITA":"NEUTRALE";
   badge.className="signal "+(signal==="BUY"?"buy":signal==="SELL"?"sell":"neutral");
   $("rsi-"+pair.key).textContent=number(ind.rsi,1);
@@ -285,9 +287,10 @@ async function loadMarket(){
     $("connection-status").textContent="Backend online · "+count+"/"+PAIRS.length+" ticker live";
     renderPaper();
   }catch(error){
-    $("market-status").textContent="Feed di mercato non disponibile";
-    $("connection-status").textContent="Backend online · Dati di mercato non disponibili";
-    $("market-updated").textContent="Nessun prezzo nuovo: riproveremo automaticamente.";
+    $("market-status").textContent="Ticker live non disponibili: useremo i prezzi delle ultime candele ricevute.";
+    $("connection-status").textContent="Backend online · Feed ticker in ripristino";
+    $("market-updated").textContent="Aggiornamento prezzi tramite candele 15m; nuovo tentativo ticker automatico.";
+    console.warn("TradingAI: feed ticker non disponibile, continuo con le candele.",error);
     console.warn("TradingAI market:",error);
   }
 }
@@ -433,7 +436,7 @@ async function loadCandles(){
         latestTimeframes[pair.key]=frames;
         if(!tickerPairs.has(pair.key)){
           const last=frames[15].filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now()).at(-1);
-          if(last){marketPrices[pair.key]=Number(last.close);$("price-"+pair.key).textContent=euro(Number(last.close));$("change-"+pair.key).textContent="Ultima candela chiusa 15m";}
+          if(last){marketPrices[pair.key]=Number(last.close);const priceEl=$("price-"+pair.key),changeEl=$("change-"+pair.key);if(priceEl)priceEl.textContent=euro(Number(last.close));if(changeEl)changeEl.textContent="Ultima candela chiusa 15m";}
         }
       }catch(error){
         errors.push(pair.symbol+" 15m: "+error.message);

@@ -109,7 +109,9 @@ function renderPaper() {
   $("engine-status").textContent=cloudWriter?(paperState.enabled?"Simulazione cloud attiva":"Motore cloud fermo"):cloudConnected?"Cloud · sola lettura":"Collega il cloud";
   $("engine-detail").textContent=paperState.enabled?"In attesa delle prossime chiusure a 15 minuti e dei segnali validi.":"La simulazione parte solo quando premi Avvia.";
   $("engine-toggle").textContent=cloudWriter?"Ferma simulazione cloud":"Avvia simulazione cloud";
-  $("engine-toggle").disabled=!cloudConnected||cloudBusy||loadingCandles||cloudFault;
+  $("engine-toggle").disabled=!cloudConnected||cloudBusy||loadingCandles||cloudFault||(!cloudWriter&&!cloudOperateAllowed);
+  $("sync-operate").disabled=!cloudConnected||cloudWriter||cloudFault||cloudBusy;
+  $("sync-operate").checked=cloudOperateAllowed;
   $("save-settings").disabled=cloudConnected||cloudBusy;
   renderJournal();
   const list=$("trades-list");
@@ -125,11 +127,13 @@ function renderPaper() {
   for(const row of rows){
     const div=document.createElement("div");
     div.className="trade";
-    if(row.open){
-      div.innerHTML='<span><b>'+row.key+'</b><small>APERTO · Entrata '+euro(row.pos.entryPrice)+'</small></span><span>'+(row.pnl>=0?"+":"")+euro(row.pnl)+'<small>SL '+euro(row.pos.stop)+' · TP '+euro(row.pos.target)+'</small></span>';
-    }else{
-      div.innerHTML='<span><b>'+row.trade.symbol+'</b><small>'+row.trade.reason+' · '+new Date(row.trade.closedAt).toLocaleString("it-IT")+'</small></span><span style="color:'+(row.pnl>=0?"var(--green)":"#ff9b9b")+'">'+(row.pnl>=0?"+":"")+euro(row.pnl)+'<small>Operazione chiusa</small></span>';
-    }
+    const left=document.createElement("span"),right=document.createElement("span");
+    const title=document.createElement("b"),details=document.createElement("small"),caption=document.createElement("small");
+    title.textContent=row.open?row.key:row.trade.symbol;
+    details.textContent=row.open?"APERTO · Entrata "+euro(row.pos.entryPrice):row.trade.reason+" · "+new Date(row.trade.closedAt).toLocaleString("it-IT");
+    right.textContent=(row.pnl>=0?"+":"")+euro(row.pnl);right.style.color=row.pnl>=0?"var(--green)":"#ff9b9b";
+    caption.textContent=row.open?"SL "+euro(row.pos.stop)+" · TP "+euro(row.pos.target):"Operazione chiusa";
+    left.append(title,details);right.append(caption);div.append(left,right);
     list.appendChild(div);
   }
 }
@@ -528,7 +532,7 @@ $("save-settings").addEventListener("click",async()=>{
 // Cloud source of truth. Revision CAS protects commits from stale clients.
 // Client-cooperative lease: not a server-enforced authorization role.
 let cloudToken="",cloudBusy=false,cloudConnected=false,cloudWriter=false,cloudFault=false;
-let cloudRevision=0,localSnapshot=null,lastCloudJson="",cloudLeaseUntil=0;
+let cloudRevision=0,localSnapshot=null,lastCloudJson="",cloudLeaseUntil=0,cloudOperateAllowed=false;
 const cloudOwner=crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 const CLOUD_LEASE_MS=300000;
 function cloudStatus(message){$("sync-status").textContent=message;}
@@ -594,7 +598,7 @@ async function saveCloudState(force=false){
   }catch(error){await cloudFailure(error);throw error;}
 }
 async function cloudAction(initialize=false,refresh=false){
-  if(cloudBusy||loadingCandles||cloudWriter)return;
+  if(cloudBusy||cloudWriter)return;
   if(refresh&&cloudFault)return;
   const token=refresh?cloudToken:($("sync-token").value.trim()||cloudToken);
   if(!token){if(!refresh)cloudStatus("Inserisci il token privato.");return;}
@@ -614,7 +618,7 @@ async function cloudAction(initialize=false,refresh=false){
   finally{cloudBusy=false;renderPaper();}
 }
 async function toggleCloudEngine(){
-  if(!cloudConnected||cloudBusy||loadingCandles||cloudFault)return;
+  if(!cloudConnected||cloudBusy||loadingCandles||cloudFault||(!cloudWriter&&!cloudOperateAllowed))return;
   cloudBusy=true;renderPaper();
   try{
     if(cloudWriter){
@@ -648,17 +652,18 @@ async function toggleCloudEngine(){
   }catch(error){await cloudFailure(error);}
   finally{cloudBusy=false;renderPaper();}
 }
+$("sync-operate")?.addEventListener("change",()=>{cloudOperateAllowed=$("sync-operate").checked;renderPaper();});
 $("sync-read")?.addEventListener("click",()=>cloudAction());
 $("sync-initialize")?.addEventListener("click",()=>cloudAction(true));
 $("sync-disconnect")?.addEventListener("click",()=>{
-  if(cloudBusy||loadingCandles||cloudWriter){cloudStatus("Ferma il motore e attendi la fine del ciclo prima di disconnettere.");return;}
-  cloudToken="";cloudConnected=false;cloudFault=false;cloudRevision=0;
+  if(cloudBusy||cloudWriter){cloudStatus("Ferma il motore e attendi la fine del salvataggio prima di disconnettere.");return;}
+  cloudToken="";cloudConnected=false;cloudFault=false;cloudRevision=0;cloudOperateAllowed=false;
   if(localSnapshot){paperState=localSnapshot;localSnapshot=null;paperState.enabled=false;$("starting-balance").value=String(paperState.startingBalance);}
   $("sync-token").value="";$("sync-portfolio").replaceChildren();
   cloudStatus("Disconnesso. Archivio locale originale invariato.");renderPaper();
 });
 setInterval(async()=>{
-  if(cloudBusy||loadingCandles||!cloudConnected||cloudFault)return;
+  if(cloudBusy||!cloudConnected||cloudFault||(cloudWriter&&loadingCandles))return;
   if(cloudWriter){
     cloudBusy=true;renderPaper();
     try{await saveCloudState();}catch(e){console.warn(e);}finally{cloudBusy=false;renderPaper();}

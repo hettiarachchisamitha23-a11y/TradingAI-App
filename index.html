@@ -45,12 +45,14 @@
     </section>
     <section class="panel">
       <div class="section-head"><div><p class="eyebrow">MEMORIA CONDIVISA</p><h2>Portafoglio cloud</h2></div><span class="tag">TEST</span></div>
-      <p class="muted">Prima migrazione: ferma il motore sull'iPhone, esporta il backup e trasferisci lo storico una sola volta. Sul PC usa Leggi archivio. Il token resta solo nella memoria della pagina.</p>
+      <p class="muted">Collega l'archivio per visualizzare lo stesso portafoglio su tutti i dispositivi. Attiva il motore solo sull'iPhone; il PC resta in consultazione. Il token resta nella memoria della pagina.</p>
       <div class="field"><label for="sync-token">Token privato Cloudflare</label><input id="sync-token" type="password" autocomplete="off" spellcheck="false"></div>
       <button id="sync-read" class="button secondary-button" type="button">Leggi archivio cloud</button>
       <button id="sync-initialize" class="button secondary-button" type="button">Trasferisci archivio locale (solo prima volta)</button>
+      <label class="field"><input id="sync-operate" type="checkbox" disabled> Abilita motore su questo dispositivo (solo iPhone)</label>
       <button id="sync-disconnect" class="button secondary-button" type="button">Disconnetti</button>
-      <p id="sync-status" class="small muted" aria-live="polite">Non collegato. Nessuna sincronizzazione automatica delle scritture.</p>
+      <button id="sync-recovery" class="button secondary-button" type="button">Esporta copia di recupero</button>
+      <p id="sync-status" class="small muted" aria-live="polite">Non collegato. Il motore richiede una sessione cloud.</p>
       <div id="sync-portfolio" class="trades-list"></div>
     </section>
     <section class="panel journal-panel">

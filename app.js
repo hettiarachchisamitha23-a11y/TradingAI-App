@@ -72,6 +72,7 @@ async function loadPaperState() {
   const saved = await readValue("settings","paperState");
   if (saved?.value && Number.isFinite(saved.value.cash)) {
     paperState = saved.value;
+    paperState.enabled=false;
     if (!Array.isArray(paperState.journal)) paperState.journal = [];
     if (paperState.startingBalance !== startingBalance && paperState.closedTrades.length === 0 && Object.keys(paperState.positions).length === 0) {
       paperState = newPaperState(startingBalance);
@@ -85,6 +86,7 @@ async function loadPaperState() {
   renderPaper();
 }
 async function persistPaperState() {
+  if(cloudConnected){if(cloudWriter)await saveCloudState();return;}
   await saveValue("settings",{key:"paperState",value:paperState});
 }
 function getEquity() {
@@ -104,9 +106,12 @@ function renderPaper() {
   $("trade-count").textContent=String(paperState.closedTrades.length);
   $("open-count").textContent=String(Object.keys(paperState.positions).length);
   $("realized-pnl").textContent=(getRealized()>0?"+":"")+euro(getRealized());
-  $("engine-status").textContent=paperState.enabled?"Simulazione attiva":"Motore fermo";
-  $("engine-detail").textContent=paperState.enabled?"In attesa delle prossime chiusure a 15 minuti e dei segnali validi.":"La simulazione parte solo quando premi Avvia.";
-  $("engine-toggle").textContent=paperState.enabled?"Ferma simulazione":"Avvia simulazione";
+  $("engine-status").textContent=cloudWriter?(paperState.enabled?"Simulazione cloud attiva":"Motore cloud fermo"):cloudConnected?"Cloud · sola lettura":"Collega il cloud";
+  $("engine-detail").textContent=cloudStopRequested?"Arresto richiesto: conclusione del salvataggio in corso.":cloudWriter?"Salvataggio cloud automatico alla conclusione di ogni coppia elaborata.":cloudConnected?"Stai consultando l’archivio centrale. Nessuna operazione viene eseguita da questa sessione.":"Collega prima l’archivio cloud. La copia locale originale non viene modificata.";
+  $("engine-toggle").textContent=cloudStopRequested?"Arresto in corso…":cloudWriter?"Ferma simulazione cloud":"Avvia simulazione cloud";
+  $("engine-toggle").disabled=!cloudConnected||cloudBusy||cloudStopRequested||cloudFault||(!cloudWriter&&(!cloudOperateAllowed||loadingCandles));
+  const operate=$("sync-operate");if(operate){operate.disabled=!cloudConnected||cloudWriter||cloudFault||cloudBusy;operate.checked=cloudOperateAllowed;}
+  $("save-settings").disabled=cloudConnected||cloudBusy;
   renderJournal();
   const list=$("trades-list");
   list.innerHTML="";
@@ -121,11 +126,13 @@ function renderPaper() {
   for(const row of rows){
     const div=document.createElement("div");
     div.className="trade";
-    if(row.open){
-      div.innerHTML='<span><b>'+row.key+'</b><small>APERTO · Entrata '+euro(row.pos.entryPrice)+'</small></span><span>'+(row.pnl>=0?"+":"")+euro(row.pnl)+'<small>SL '+euro(row.pos.stop)+' · TP '+euro(row.pos.target)+'</small></span>';
-    }else{
-      div.innerHTML='<span><b>'+row.trade.symbol+'</b><small>'+row.trade.reason+' · '+new Date(row.trade.closedAt).toLocaleString("it-IT")+'</small></span><span style="color:'+(row.pnl>=0?"var(--green)":"#ff9b9b")+'">'+(row.pnl>=0?"+":"")+euro(row.pnl)+'<small>Operazione chiusa</small></span>';
-    }
+    const left=document.createElement("span"),right=document.createElement("span");
+    const title=document.createElement("b"),details=document.createElement("small"),caption=document.createElement("small");
+    title.textContent=row.open?row.key:row.trade.symbol;
+    details.textContent=row.open?"APERTO · Entrata "+euro(row.pos.entryPrice):row.trade.reason+" · "+new Date(row.trade.closedAt).toLocaleString("it-IT");
+    right.textContent=(row.pnl>=0?"+":"")+euro(row.pnl);right.style.color=row.pnl>=0?"var(--green)":"#ff9b9b";
+    caption.textContent=row.open?"SL "+euro(row.pos.stop)+" · TP "+euro(row.pos.target):"Operazione chiusa";
+    left.append(title,details);right.append(caption);div.append(left,right);
     list.appendChild(div);
   }
 }
@@ -421,11 +428,12 @@ async function requestCandles(pair,interval){
   throw lastError||new Error("Richiesta non riuscita");
 }
 async function loadCandles(){
-  if(loadingCandles)return;loadingCandles=true;
+  if(loadingCandles||cloudBusy)return;loadingCandles=true;renderPaper();
   const errors=[];
   let valid=0,contextReady=0,processedCandles=0;
   try{
     for(let i=0;i<PAIRS.length;i++){
+      if(cloudStopRequested)break;
       const pair=PAIRS[i];
       // Mantiene l'ultimo contesto 1H/4H valido mentre aggiorna il timeframe operativo.
       const previousFrames=latestTimeframes[pair.key]||{};
@@ -446,6 +454,7 @@ async function loadCandles(){
         continue;
       }
 
+      if(cloudStopRequested)break;
       // Valuta subito la nuova candela 15m: non aspetta le richieste 1H/4H.
       const closed15=frames[15].filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
       if(closed15.length>=60){
@@ -453,10 +462,11 @@ async function loadCandles(){
         const lastIndex=closed15.length-1;
         const lastTime=timestamp(closed15[lastIndex].start);
         const previousLast=paperState.lastProcessed[pair.key];
-        if(!previousLast){
+        if(cloudWriter && paperState.enabled && !previousLast){
           paperState.lastProcessed[pair.key]=lastTime;
-        }else if(lastTime>previousLast){
+        }else if(cloudWriter && paperState.enabled && lastTime>previousLast){
           for(let index=0;index<closed15.length;index++){
+            if(cloudStopRequested)break;
             const candle=closed15[index],candleTime=timestamp(candle.start);
             if(candleTime<=paperState.lastProcessed[pair.key])continue;
             const ind=calculateIndicators(closed15,index);
@@ -475,6 +485,7 @@ async function loadCandles(){
       // I timeframe superiori aggiornano il contesto per la prossima valutazione,
       // ma non possono bloccare o annullare la valutazione 15m già eseguita.
       for(const interval of [60,240]){
+        if(cloudStopRequested)break;
         try{
           const higher=await requestCandles(pair,interval);
           if(higher.length>=60)contextReady++;
@@ -486,7 +497,6 @@ async function loadCandles(){
         await new Promise(resolve=>setTimeout(resolve,200));
       }
       renderAnalysis(pair,frames[15]);
-      await persistPaperState();
       if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,500));
     }
 
@@ -507,9 +517,10 @@ async function loadCandles(){
   }catch(error){
     $("analysis-status").textContent="Errore durante l'aggiornamento: "+error.message;
     console.warn("TradingAI candles:",error);
-  }finally{loadingCandles=false;}
+  }finally{loadingCandles=false;if(cloudStopRequested){cloudStopRequested=false;if(cloudWriter)await toggleCloudEngine();}renderPaper();}
 }
 $("save-settings").addEventListener("click",async()=>{
+  if(cloudConnected||cloudBusy)return;
   const amount=Number($("starting-balance").value);
   if(!Number.isFinite(amount)||amount<100){$("save-message").textContent="Inserisci un importo valido (minimo 100 €).";return;}
   try{
@@ -521,77 +532,157 @@ $("save-settings").addEventListener("click",async()=>{
     $("save-message").textContent="Capitale virtuale salvato su questo iPhone/browser.";
   }catch(error){$("save-message").textContent="Impossibile salvare: "+error.message;}
 });
-// Cloud migration: one initial write, then read-only until single-writer engine is implemented.
-let cloudToken="", cloudBusy=false, cloudConnected=false, cloudGeneration=0;
+// Cloud source of truth. Revision CAS protects commits from stale clients.
+// Client-cooperative lease: not a server-enforced authorization role.
+let cloudToken="",cloudBusy=false,cloudConnected=false,cloudWriter=false,cloudFault=false;
+let cloudRevision=0,localSnapshot=null,lastCloudJson="",cloudLeaseUntil=0,cloudOperateAllowed=false,cloudStopRequested=false;
+const cloudOwner=crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+const CLOUD_LEASE_MS=300000;
 function cloudStatus(message){$("sync-status").textContent=message;}
 function renderCloudState(data){
-  const list=$("sync-portfolio");
-  list.replaceChildren();
-  if(!data.exists){list.textContent="Archivio cloud ancora vuoto.";return;}
-  const state=data.state;
+  const list=$("sync-portfolio");list.replaceChildren();
+  if(!data.exists){list.textContent="Archivio cloud vuoto.";return;}
+  const st=data.state;
   const summary=document.createElement("p");
-  summary.textContent="Revisione "+data.revision+" · Posizioni aperte: "+Object.keys(state.positions).length+" · Operazioni chiuse: "+state.closedTrades.length+" · Decisioni: "+state.journal.length;
+  summary.textContent="Revisione "+data.revision+" · Posizioni aperte: "+Object.keys(st.positions).length+" · Operazioni chiuse: "+st.closedTrades.length+" · Decisioni: "+st.journal.length;
   list.append(summary);
   const realized=document.createElement("p");
-  realized.textContent="Risultato realizzato: "+euro(state.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0));
+  realized.textContent="Risultato realizzato: "+euro(st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0));
   list.append(realized);
-  for(const [key,pos] of Object.entries(state.positions)){
-    const row=document.createElement("div");
-    row.className="trade";
-    const left=document.createElement("span"),right=document.createElement("span");
-    left.textContent=key.toUpperCase()+" · Entrata "+euro(pos.entryPrice);
-    right.textContent="SL "+euro(pos.stop)+" · TP "+euro(pos.target);
-    row.append(left,right);list.append(row);
-  }
-  for(const trade of state.closedTrades.slice(-8).reverse()){
-    const row=document.createElement("div");row.className="trade";
-    row.textContent=trade.symbol+" · "+trade.reason+" · "+euro(trade.pnl);
-    list.append(row);
-  }
 }
 async function cloudRequest(method,token,body){
-  const response=await fetch(API_BASE+"/paper/state",{
-    method,cache:"no-store",headers:{"Authorization":"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},
-    ...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)
-  });
-  const data=await response.json();
-  if(!response.ok)throw new Error(response.status===409?"Archivio già presente: nessuna sovrascrittura eseguita.":(data.error||"HTTP "+response.status));
-  return data;
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+  try{
+    const response=await fetch(API_BASE+"/paper/state",{
+      method,cache:"no-store",headers:{"Authorization":"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},
+      ...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal
+    });
+    const data=await response.json();
+    if(!response.ok)throw new Error(response.status===409?"Conflitto di revisione: nessuna sovrascrittura.":(data.error||"HTTP "+response.status));
+    return data;
+  }finally{clearTimeout(timeout);}
+}
+function applyCloud(data){
+  if(!data.exists||!data.state||!Number.isSafeInteger(data.revision))throw Error("Archivio cloud non disponibile");
+  cloudRevision=data.revision;
+  paperState=structuredClone(data.state);
+  // A reader must never execute even if the remote engine is enabled.
+  if(!cloudWriter)paperState.enabled=false;
+  $("starting-balance").value=String(paperState.startingBalance);
+  renderCloudState(data);renderPaper();
+}
+async function cloudFailure(error){
+  cloudWriter=false;cloudFault=true;cloudStopRequested=false;cloudOperateAllowed=false;
+  const candidate=structuredClone(paperState);candidate.enabled=false;
+  paperState.enabled=false;
+  try{await saveValue("settings",{key:"cloudRecovery",value:{revision:cloudRevision,state:candidate,time:Date.now()}});}catch(e){console.warn("Cloud recovery:",e);}
+  cloudStatus("SINCRONIZZAZIONE SOSPESA: "+error.message+". Nessuna ripetizione automatica della scrittura. Rileggi l'archivio.");
+  renderPaper();
+}
+async function writeCloudSnapshot(snapshot){
+  const result=await cloudRequest("PUT",cloudToken,{revision:cloudRevision,state:snapshot});
+  if(!result.saved||result.revision!==cloudRevision+1)throw Error("Conferma di scrittura non valida");
+  cloudRevision=result.revision;
+  lastCloudJson=JSON.stringify(snapshot);
+  renderCloudState({exists:true,revision:cloudRevision,state:snapshot});
+}
+async function saveCloudState(force=false){
+  if(!cloudWriter||cloudFault)throw Error("Motore cloud non autorizzato");
+  try{
+    if(Date.now()>=cloudLeaseUntil)throw Error("Sessione operativa scaduta");
+    const snapshot=structuredClone(paperState);
+    const changed=JSON.stringify(snapshot)!==lastCloudJson;
+    if(!force&&!changed&&cloudLeaseUntil-Date.now()>240000)return;
+    const lease=Date.now()+CLOUD_LEASE_MS;
+    snapshot.syncOwner=cloudOwner;snapshot.syncLeaseUntil=lease;
+    await writeCloudSnapshot(snapshot);
+    paperState.syncOwner=cloudOwner;paperState.syncLeaseUntil=lease;cloudLeaseUntil=lease;
+    cloudStatus("Motore cloud operativo · revisione "+cloudRevision+" · "+new Date().toLocaleTimeString("it-IT"));
+  }catch(error){await cloudFailure(error);throw error;}
 }
 async function cloudAction(initialize=false,refresh=false){
-  if(cloudBusy)return;
-  if(!paperState||paperState.enabled){if(!refresh)cloudStatus("Ferma prima il motore locale.");return;}
+  if(cloudBusy||cloudWriter)return;
+  if(refresh&&cloudFault)return;
   const token=refresh?cloudToken:($("sync-token").value.trim()||cloudToken);
   if(!token){if(!refresh)cloudStatus("Inserisci il token privato.");return;}
-  if(initialize&&(!Object.keys(paperState.positions).length&&!paperState.closedTrades.length&&!paperState.journal.length)){cloudStatus("Archivio locale vuoto: usa il dispositivo originale.");return;}
-  if(initialize&&!confirm("Trasferire lo storico di questo dispositivo nel cloud? Non verranno sovrascritti archivi esistenti."))return;
-  cloudBusy=true;
-  const generation=cloudGeneration;
-  $("engine-toggle").disabled=true;
+  if(initialize&&cloudConnected){cloudStatus("Archivio già collegato.");return;}
+  if(initialize&&(!Object.keys(paperState.positions).length&&!paperState.closedTrades.length&&!paperState.journal.length)){cloudStatus("Archivio locale vuoto.");return;}
+  if(initialize&&!confirm("Trasferire lo storico locale solo se il cloud è vuoto?"))return;
+  cloudBusy=true;renderPaper();
   try{
-    if(initialize){
-      const snapshot=structuredClone(paperState);
-      snapshot.enabled=false;
-      await cloudRequest("PUT",token,{revision:0,state:snapshot});
-    }
+    if(initialize){const snapshot=structuredClone(paperState);snapshot.enabled=false;await cloudRequest("PUT",token,{revision:0,state:snapshot});}
     const data=await cloudRequest("GET",token);
-    if(generation!==cloudGeneration)return;
-    cloudToken=token;cloudConnected=true;
-    $("sync-token").value="";
-    renderCloudState(data);
-    cloudStatus(data.exists?"Archivio cloud letto · sola consultazione · aggiornato "+data.updatedAt:"Archivio cloud vuoto. Trasferisci i dati dall'iPhone.");
-  }catch(error){if(generation===cloudGeneration)cloudStatus("Errore cloud: "+error.message);}
-  finally{cloudBusy=false;$("engine-toggle").disabled=cloudConnected;}
+    if(!data.exists){cloudStatus("Archivio cloud vuoto. Trasferisci i dati dal dispositivo originale.");return;}
+    if(!cloudConnected)localSnapshot=structuredClone(paperState);
+    cloudToken=token;cloudConnected=true;cloudFault=false;
+    $("sync-token").value="";applyCloud(data);
+    cloudStatus("Cloud · sola lettura · revisione "+data.revision+(data.state.syncLeaseUntil>Date.now()?" · sessione operativa in corso":" · nessun motore attivo"));
+  }catch(error){cloudStatus("Errore cloud: "+error.message);}
+  finally{cloudBusy=false;renderPaper();}
 }
+async function toggleCloudEngine(){
+  if(!cloudConnected||cloudBusy||cloudFault||(!cloudWriter&&!cloudOperateAllowed))return;
+  if(loadingCandles){if(cloudWriter){cloudStopRequested=true;cloudStatus("Arresto richiesto. Salvataggio del ciclo in corso prima di fermarsi.");renderPaper();}return;}
+  if(!cloudWriter&&Object.keys(paperState.positions).length&&!confirm("Riprendere la simulazione dalle prossime candele chiuse? Le candele trascorse durante la pausa non verranno simulate retroattivamente; le posizioni già aperte rimangono nel portafoglio."))return;
+  cloudBusy=true;renderPaper();
+  try{
+    if(cloudWriter){
+      const snapshot=structuredClone(paperState);
+      snapshot.enabled=false;delete snapshot.syncOwner;delete snapshot.syncLeaseUntil;
+      await writeCloudSnapshot(snapshot);
+      paperState=snapshot;cloudWriter=false;cloudLeaseUntil=0;cloudOperateAllowed=false;
+      cloudStatus("Motore fermato · archivio salvato · revisione "+cloudRevision);
+    }else{
+      const data=await cloudRequest("GET",cloudToken);
+      if(!data.exists)throw Error("Archivio cloud non disponibile");
+      if(Number(data.state.syncLeaseUntil)>Date.now()&&data.state.syncOwner!==cloudOwner){
+        cloudStatus("Un'altra sessione è operativa. Fermala sul dispositivo originale o attendi la scadenza.");return;
+      }
+      applyCloud(data);
+      const snapshot=structuredClone(paperState);
+      // Start only from current closed candles. Preserve prior positions and history.
+      for(const pair of PAIRS){
+        const closed=(latestCandles[pair.key]||[]).filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
+        if(!closed.length)throw Error("Attendi lo storico completo di "+pair.symbol);
+        snapshot.lastProcessed[pair.key]=Math.max(snapshot.lastProcessed[pair.key]||0,timestamp(closed.at(-1).start));
+      }
+      snapshot.enabled=true;snapshot.syncOwner=cloudOwner;snapshot.syncLeaseUntil=Date.now()+CLOUD_LEASE_MS;
+      await writeCloudSnapshot(snapshot);
+      // Check roundtrip: server must preserve lease metadata.
+      const check=await cloudRequest("GET",cloudToken);
+      if(check.revision!==cloudRevision||check.state?.syncOwner!==cloudOwner||check.state?.syncLeaseUntil!==snapshot.syncLeaseUntil)throw Error("Protezione sessione non confermata dal server");
+      cloudWriter=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;
+      cloudStatus("Motore cloud operativo · revisione "+cloudRevision);
+    }
+  }catch(error){await cloudFailure(error);}
+  finally{cloudBusy=false;renderPaper();}
+}
+$("sync-operate")?.addEventListener("change",()=>{cloudOperateAllowed=$("sync-operate").checked;renderPaper();});
+$("sync-recovery")?.addEventListener("click",async()=>{
+  try{
+    const recovery=await readValue("settings","cloudRecovery");
+    if(!recovery?.value){cloudStatus("Nessuna copia di recupero presente.");return;}
+    const url=URL.createObjectURL(new Blob([JSON.stringify({format:"tradingai-cloud-recovery",version:1,...recovery.value},null,2)],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="TradingAI-recupero-"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    cloudStatus("Copia di recupero preparata. Non importarla automaticamente.");
+  }catch(error){cloudStatus("Recupero non disponibile: "+error.message);}
+});
 $("sync-read")?.addEventListener("click",()=>cloudAction());
 $("sync-initialize")?.addEventListener("click",()=>cloudAction(true));
 $("sync-disconnect")?.addEventListener("click",()=>{
-  cloudGeneration++;cloudToken="";cloudConnected=false;
+  if(cloudBusy||cloudWriter){cloudStatus("Ferma il motore e attendi la fine del salvataggio prima di disconnettere.");return;}
+  cloudToken="";cloudConnected=false;cloudFault=false;cloudRevision=0;cloudOperateAllowed=false;
+  if(localSnapshot){paperState=localSnapshot;localSnapshot=null;paperState.enabled=false;$("starting-balance").value=String(paperState.startingBalance);}
   $("sync-token").value="";$("sync-portfolio").replaceChildren();
-  $("engine-toggle").disabled=cloudBusy;
-  cloudStatus("Disconnesso. Archivio locale invariato.");
+  cloudStatus("Disconnesso. Archivio locale originale invariato.");renderPaper();
 });
-setInterval(()=>{if(cloudConnected)cloudAction(false,true);},30000);
+setInterval(async()=>{
+  if(cloudBusy||!cloudConnected||cloudFault||(cloudWriter&&loadingCandles))return;
+  if(cloudWriter){
+    cloudBusy=true;renderPaper();
+    try{await saveCloudState();}catch(e){console.warn(e);}finally{cloudBusy=false;renderPaper();}
+  }else await cloudAction(false,true);
+},30000);
 $("export-paper-state")?.addEventListener("click",async()=>{
   const status=$("export-status");
   try{
@@ -618,19 +709,7 @@ $("export-paper-state")?.addEventListener("click",async()=>{
   }
 });
 $("journal-toggle")?.addEventListener("click",()=>{journalExpanded=!journalExpanded;renderJournal();});
-$("engine-toggle").addEventListener("click",async()=>{
-  if(!paperState||cloudConnected||cloudBusy)return;
-  paperState.enabled=!paperState.enabled;
-  if(paperState.enabled){
-    for(const pair of PAIRS){
-      const candles=latestCandles[pair.key]||[];
-      const closed=candles.filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
-      if(closed.length)paperState.lastProcessed[pair.key]=timestamp(closed[closed.length-1].start);
-    }
-    $("analysis-status").textContent="Simulazione avviata. Attenderà la prossima chiusura a 15 minuti per il primo segnale.";
-  }
-  await persistPaperState();renderPaper();
-});
+$("engine-toggle").addEventListener("click",toggleCloudEngine);
 if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }

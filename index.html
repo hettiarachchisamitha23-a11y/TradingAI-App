@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#10151f">
+  <meta name="theme-color" content="#080a0d">
   <meta name="description" content="TradingAI - dashboard di analisi e paper trading">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
@@ -28,18 +28,12 @@
     <section class="panel market-panel">
       <div class="section-head"><div><p class="eyebrow">MERCATO</p><h2>Watchlist</h2></div><span class="tag safe">DATI LIVE</span></div>
       <div class="notice"><strong id="market-status">Connessione al mercato in corso…</strong><p id="market-updated">I prezzi provengono dal feed pubblico Revolut X. Aggiornamento automatico periodico.</p></div>
-      <div class="watch-row"><div><b>BTC / EUR</b><small>Bitcoin</small></div><span class="price-placeholder" id="price-btc">—</span><span class="muted" id="change-btc">In attesa dei dati</span></div>
-      <div class="watch-row"><div><b>ETH / EUR</b><small>Ethereum</small></div><span class="price-placeholder" id="price-eth">—</span><span class="muted" id="change-eth">In attesa dei dati</span></div>
-      <div class="watch-row"><div><b>SOL / EUR</b><small>Solana</small></div><span class="price-placeholder" id="price-sol">—</span><span class="muted" id="change-sol">In attesa dei dati</span></div>
+      <div id="watchlist-rows"></div>
     </section>
     <section class="panel analysis-panel">
       <div class="section-head"><div><p class="eyebrow">INTELLIGENZA DI MERCATO</p><h2>Analisi tecnica</h2></div><span class="tag">TIMEFRAME 15M</span></div>
       <p class="muted analysis-intro">Analisi su 15 minuti per gli ingressi, 1 ora e 4 ore per il trend generale. Grafici con prezzo, SMA 20 e SMA 50; livelli di supporto e resistenza calcolati sulle ultime 50 candele.</p>
-      <div class="analysis-grid">
-        <article class="analysis-card"><div class="analysis-title"><b>BTC / EUR</b><span id="signal-btc" class="signal neutral">IN ATTESA</span></div><div class="chart-wrap" id="chart-btc"></div><p class="context-line" id="context-btc">Contesto storico in caricamento…</p><p class="history-line" id="history-btc">Confronto con lo storico in caricamento…</p><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-btc">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-btc">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-btc">—</strong></div><small id="analysis-time-btc">Storico non caricato</small></article>
-        <article class="analysis-card"><div class="analysis-title"><b>ETH / EUR</b><span id="signal-eth" class="signal neutral">IN ATTESA</span></div><div class="chart-wrap" id="chart-eth"></div><p class="context-line" id="context-eth">Contesto storico in caricamento…</p><p class="history-line" id="history-eth">Confronto con lo storico in caricamento…</p><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-eth">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-eth">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-eth">—</strong></div><small id="analysis-time-eth">Storico non caricato</small></article>
-        <article class="analysis-card"><div class="analysis-title"><b>SOL / EUR</b><span id="signal-sol" class="signal neutral">IN ATTESA</span></div><div class="chart-wrap" id="chart-sol"></div><p class="context-line" id="context-sol">Contesto storico in caricamento…</p><p class="history-line" id="history-sol">Confronto con lo storico in caricamento…</p><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-sol">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-sol">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-sol">—</strong></div><small id="analysis-time-sol">Storico non caricato</small></article>
-      </div>
+      <div class="analysis-grid" id="analysis-grid"></div>
       <p id="analysis-status" class="small muted" aria-live="polite">In attesa dello storico prezzi.</p>
     </section>
     <section class="panel engine-panel">

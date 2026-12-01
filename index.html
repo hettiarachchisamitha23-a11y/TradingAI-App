@@ -43,9 +43,20 @@
       <div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + momentum MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div>
       <p class="small muted">Parametri iniziali di test, non ottimizzati. Le prime operazioni potranno partire dopo la prossima chiusura di una candela da 15 minuti e la conferma del segnale.</p>
     </section>
+    <section class="panel">
+      <div class="section-head"><div><p class="eyebrow">MEMORIA CONDIVISA</p><h2>Portafoglio cloud</h2></div><span class="tag">TEST</span></div>
+      <p class="muted">Prima migrazione: ferma il motore sull'iPhone, esporta il backup e trasferisci lo storico una sola volta. Sul PC usa Leggi archivio. Il token resta solo nella memoria della pagina.</p>
+      <div class="field"><label for="sync-token">Token privato Cloudflare</label><input id="sync-token" type="password" autocomplete="off" spellcheck="false"></div>
+      <button id="sync-read" class="button secondary-button" type="button">Leggi archivio cloud</button>
+      <button id="sync-initialize" class="button secondary-button" type="button">Trasferisci archivio locale (solo prima volta)</button>
+      <button id="sync-disconnect" class="button secondary-button" type="button">Disconnetti</button>
+      <p id="sync-status" class="small muted" aria-live="polite">Non collegato. Nessuna sincronizzazione automatica delle scritture.</p>
+      <div id="sync-portfolio" class="trades-list"></div>
+    </section>
     <section class="panel journal-panel">
       <div class="section-head"><div><p class="eyebrow">TRASPARENZA DEL MOTORE</p><h2>Registro decisioni & autovalutazione</h2></div><span class="tag" id="journal-count">0</span></div>
       <p class="muted journal-intro">Ogni candela da 15 minuti analizzata mentre la simulazione è attiva genera una voce con orario, segnale, motivazione, indicatori e una nota di autovalutazione. È un controllo basato su regole, non apprendimento automatico.</p>
+      <div class="notice"><strong>Backup locale</strong><p>Salva una copia delle operazioni di questo dispositivo prima di attivare la sincronizzazione. Il file contiene dati paper, non chiavi API.</p><button id="export-paper-state" class="button secondary-button" type="button">Esporta backup JSON</button><p id="export-status" class="small muted" aria-live="polite"></p></div>
       <div id="journal-empty" class="empty">Nessuna decisione registrata. Avvia la simulazione e il registro si popolerà alla prossima chiusura di candela.</div>
       <div id="journal-list" class="journal-list"></div><button id="journal-toggle" class="button secondary-button" style="display:none">Mostra tutte le decisioni</button>
     </section>

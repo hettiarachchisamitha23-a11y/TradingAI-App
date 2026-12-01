@@ -106,10 +106,11 @@ function renderPaper() {
   $("trade-count").textContent=String(paperState.closedTrades.length);
   $("open-count").textContent=String(Object.keys(paperState.positions).length);
   $("realized-pnl").textContent=(getRealized()>0?"+":"")+euro(getRealized());
-  $("engine-status").textContent=cloudWriter?(paperState.enabled?"Simulazione cloud attiva":"Motore cloud fermo"):cloudConnected?"Cloud · sola lettura":"Collega il cloud";
+  $("engine-status").textContent=restorePending?"Ripristino sessione…":cloudFault?"Motore locale sospeso":cloudWriter?(Date.now()<cloudLeaseUntil?"Motore locale operativo":"Sessione locale scaduta"):cloudConnected?"Motore locale fermo · sola lettura":"Collega il cloud";
+  showRemoteState();
   $("engine-detail").textContent=cloudStopRequested?"Arresto richiesto: conclusione del salvataggio in corso.":cloudWriter?"Salvataggio cloud automatico alla conclusione di ogni coppia elaborata.":cloudConnected?"Stai consultando l’archivio centrale. Nessuna operazione viene eseguita da questa sessione.":"Collega prima l’archivio cloud. La copia locale originale non viene modificata.";
   $("engine-toggle").textContent=cloudStopRequested?"Arresto in corso…":cloudWriter?"Ferma simulazione cloud":"Avvia simulazione cloud";
-  $("engine-toggle").disabled=!cloudConnected||cloudBusy||cloudStopRequested||cloudFault||(!cloudWriter&&(!cloudOperateAllowed||loadingCandles));
+  $("engine-toggle").disabled=!cloudConnected||cloudBusy||restorePending||cloudStopRequested||cloudFault||(!cloudWriter&&(!cloudOperateAllowed||loadingCandles));
   const operate=$("sync-operate");if(operate){operate.disabled=!cloudConnected||cloudWriter||cloudFault||cloudBusy;operate.checked=cloudOperateAllowed;}
   $("save-settings").disabled=cloudConnected||cloudBusy;
   renderJournal();
@@ -536,13 +537,31 @@ $("save-settings").addEventListener("click",async()=>{
 // Client-cooperative lease: not a server-enforced authorization role.
 let cloudToken="",cloudBusy=false,cloudConnected=false,cloudWriter=false,cloudFault=false;
 let cloudRevision=0,localSnapshot=null,lastCloudJson="",cloudLeaseUntil=0,cloudOperateAllowed=false,cloudStopRequested=false;
-const cloudOwner=crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+const SESSION_KEY="tradingai-cloud-session-v1";
+function readCloudSession(){try{return JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null");}catch{return null;}}
+const priorCloudSession=readCloudSession();
+const cloudOwner=priorCloudSession?.owner||(crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"));
+let remoteEngine=null,remoteCheckedAt=0,remoteReadFailed=false,restorePending=false;
+function rememberCloudSession(resume=false){
+  try{if($("sync-remember")?.checked&&cloudToken){sessionStorage.setItem(SESSION_KEY,JSON.stringify({token:cloudToken,owner:cloudOwner,resume:!!resume}));}
+  else sessionStorage.removeItem(SESSION_KEY);}catch(e){cloudStatus("Memoria sessione non disponibile: "+e.message);}
+}
+function showRemoteState(){
+  const el=$("remote-engine-status");if(!el)return;
+  if(!cloudConnected||!remoteEngine){el.textContent="Motore remoto: stato non verificato";return;}
+  const now=Date.now(),age=Math.max(0,Math.floor((now-remoteCheckedAt)/1000));
+  const lease=Number(remoteEngine.syncLeaseUntil)||0;
+  let label=remoteReadFailed||age>90?"Dati non aggiornati":!remoteEngine.enabled?"Fermo (ultimo stato salvato)":lease<=now?"Sessione scaduta / motore non confermato":cloudWriter?"Sessione locale operativa":"Sessione remota valida (attività effettiva non garantita)";
+  el.textContent="Motore condiviso: "+label+" · revisione "+cloudRevision+" · verifica "+age+" s fa";
+}
+
 const CLOUD_LEASE_MS=300000;
 function cloudStatus(message){$("sync-status").textContent=message;}
 function renderCloudState(data){
   const list=$("sync-portfolio");list.replaceChildren();
-  if(!data.exists){list.textContent="Archivio cloud vuoto.";return;}
+  if(!data.exists){list.textContent="Archivio cloud vuoto.";remoteEngine=null;showRemoteState();return;}
   const st=data.state;
+  remoteEngine={enabled:st.enabled,syncLeaseUntil:st.syncLeaseUntil,syncOwner:st.syncOwner};remoteCheckedAt=Date.now();remoteReadFailed=false;showRemoteState();
   const summary=document.createElement("p");
   summary.textContent="Revisione "+data.revision+" · Posizioni aperte: "+Object.keys(st.positions).length+" · Operazioni chiuse: "+st.closedTrades.length+" · Decisioni: "+st.journal.length;
   list.append(summary);
@@ -572,7 +591,7 @@ function applyCloud(data){
   renderCloudState(data);renderPaper();
 }
 async function cloudFailure(error){
-  cloudWriter=false;cloudFault=true;cloudStopRequested=false;cloudOperateAllowed=false;
+  cloudWriter=false;cloudFault=true;cloudStopRequested=false;cloudOperateAllowed=false;restorePending=false;remoteReadFailed=true;rememberCloudSession(false);showRemoteState();
   const candidate=structuredClone(paperState);candidate.enabled=false;
   paperState.enabled=false;
   try{await saveValue("settings",{key:"cloudRecovery",value:{revision:cloudRevision,state:candidate,time:Date.now()}});}catch(e){console.warn("Cloud recovery:",e);}
@@ -616,12 +635,14 @@ async function cloudAction(initialize=false,refresh=false){
     if(!cloudConnected)localSnapshot=structuredClone(paperState);
     cloudToken=token;cloudConnected=true;cloudFault=false;
     $("sync-token").value="";applyCloud(data);
+    if(!refresh)rememberCloudSession(false);
     cloudStatus("Cloud · sola lettura · revisione "+data.revision+(data.state.syncLeaseUntil>Date.now()?" · sessione operativa in corso":" · nessun motore attivo"));
-  }catch(error){cloudStatus("Errore cloud: "+error.message);}
+  }catch(error){remoteReadFailed=true;showRemoteState();cloudStatus("Errore cloud: "+error.message);}
   finally{cloudBusy=false;renderPaper();}
 }
 async function toggleCloudEngine(){
   if(!cloudConnected||cloudBusy||cloudFault||(!cloudWriter&&!cloudOperateAllowed))return;
+  if(cloudWriter)rememberCloudSession(false);
   if(loadingCandles){if(cloudWriter){cloudStopRequested=true;cloudStatus("Arresto richiesto. Salvataggio del ciclo in corso prima di fermarsi.");renderPaper();}return;}
   if(!cloudWriter&&Object.keys(paperState.positions).length&&!confirm("Riprendere la simulazione dalle prossime candele chiuse? Le candele trascorse durante la pausa non verranno simulate retroattivamente; le posizioni già aperte rimangono nel portafoglio."))return;
   cloudBusy=true;renderPaper();
@@ -630,7 +651,7 @@ async function toggleCloudEngine(){
       const snapshot=structuredClone(paperState);
       snapshot.enabled=false;delete snapshot.syncOwner;delete snapshot.syncLeaseUntil;
       await writeCloudSnapshot(snapshot);
-      paperState=snapshot;cloudWriter=false;cloudLeaseUntil=0;cloudOperateAllowed=false;
+      paperState=snapshot;cloudWriter=false;cloudLeaseUntil=0;cloudOperateAllowed=false;rememberCloudSession(false);
       cloudStatus("Motore fermato · archivio salvato · revisione "+cloudRevision);
     }else{
       const data=await cloudRequest("GET",cloudToken);
@@ -651,13 +672,40 @@ async function toggleCloudEngine(){
       // Check roundtrip: server must preserve lease metadata.
       const check=await cloudRequest("GET",cloudToken);
       if(check.revision!==cloudRevision||check.state?.syncOwner!==cloudOwner||check.state?.syncLeaseUntil!==snapshot.syncLeaseUntil)throw Error("Protezione sessione non confermata dal server");
-      cloudWriter=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;
+      cloudWriter=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;rememberCloudSession(true);
       cloudStatus("Motore cloud operativo · revisione "+cloudRevision);
     }
   }catch(error){await cloudFailure(error);}
   finally{cloudBusy=false;renderPaper();}
 }
+$("sync-remember")?.addEventListener("change",()=>rememberCloudSession(cloudWriter));
 $("sync-operate")?.addEventListener("change",()=>{cloudOperateAllowed=$("sync-operate").checked;renderPaper();});
+async function restoreCloudSession(){
+  const saved=priorCloudSession;
+  if(!saved?.token)return;
+  $("sync-remember").checked=true;
+  $("sync-token").value=saved.token;
+  await cloudAction();
+  if(!cloudConnected||!saved.resume)return;
+  cloudBusy=true;restorePending=true;renderPaper();
+  try{
+    const data=await cloudRequest("GET",cloudToken);
+    if(!data.exists||!data.state.enabled||data.state.syncOwner!==cloudOwner){
+      cloudStatus("Connessione ripristinata in sola lettura: sessione precedente non più autorizzata.");return;
+    }
+    // Same tab reload only. Claim by CAS before any processing. Preserve cursors.
+    applyCloud(data);
+    const snapshot=structuredClone(data.state);
+    snapshot.syncLeaseUntil=Date.now()+CLOUD_LEASE_MS;
+    await writeCloudSnapshot(snapshot);
+    const check=await cloudRequest("GET",cloudToken);
+    if(check.revision!==cloudRevision||check.state?.syncOwner!==cloudOwner||check.state?.syncLeaseUntil!==snapshot.syncLeaseUntil)throw Error("Ripristino non confermato");
+    cloudWriter=true;cloudOperateAllowed=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;
+    rememberCloudSession(true);cloudStatus("Sessione operativa ripristinata · revisione "+cloudRevision);
+  }catch(error){await cloudFailure(error);}
+  finally{restorePending=false;cloudBusy=false;renderPaper();}
+}
+setInterval(showRemoteState,1000);
 $("sync-recovery")?.addEventListener("click",async()=>{
   try{
     const recovery=await readValue("settings","cloudRecovery");
@@ -671,7 +719,8 @@ $("sync-read")?.addEventListener("click",()=>cloudAction());
 $("sync-initialize")?.addEventListener("click",()=>cloudAction(true));
 $("sync-disconnect")?.addEventListener("click",()=>{
   if(cloudBusy||cloudWriter){cloudStatus("Ferma il motore e attendi la fine del salvataggio prima di disconnettere.");return;}
-  cloudToken="";cloudConnected=false;cloudFault=false;cloudRevision=0;cloudOperateAllowed=false;
+  try{sessionStorage.removeItem(SESSION_KEY);}catch{}
+  cloudToken="";cloudConnected=false;cloudFault=false;cloudRevision=0;cloudOperateAllowed=false;remoteEngine=null;remoteCheckedAt=0;showRemoteState();
   if(localSnapshot){paperState=localSnapshot;localSnapshot=null;paperState.enabled=false;$("starting-balance").value=String(paperState.startingBalance);}
   $("sync-token").value="";$("sync-portfolio").replaceChildren();
   cloudStatus("Disconnesso. Archivio locale originale invariato.");renderPaper();
@@ -714,6 +763,6 @@ if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }
 (async()=>{
-  try{renderAssetLists();await loadPaperState();await loadMarket();await loadCandles();setInterval(loadMarket,30000);setInterval(loadCandles,300000);}
+  try{renderAssetLists();await loadPaperState();await restoreCloudSession();await loadMarket();await loadCandles();setInterval(loadMarket,30000);setInterval(loadCandles,300000);}
   catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
 })();

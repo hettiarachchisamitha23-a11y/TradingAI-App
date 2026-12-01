@@ -456,6 +456,7 @@ async function loadCandles(){
       }
 
       if(cloudStopRequested)break;
+      if(cloudWriter && Date.now()>=cloudLeaseUntil){await cloudFailure(new Error("Sessione operativa scaduta"));break;}
       // Valuta subito la nuova candela 15m: non aspetta le richieste 1H/4H.
       const closed15=frames[15].filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
       if(closed15.length>=60){
@@ -540,7 +541,7 @@ let cloudRevision=0,localSnapshot=null,lastCloudJson="",cloudLeaseUntil=0,cloudO
 const SESSION_KEY="tradingai-cloud-session-v1";
 function readCloudSession(){try{return JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null");}catch{return null;}}
 const priorCloudSession=readCloudSession();
-const cloudOwner=priorCloudSession?.owner||(crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"));
+const cloudOwner=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 let remoteEngine=null,remoteCheckedAt=0,remoteReadFailed=false,restorePending=false;
 function rememberCloudSession(resume=false){
   try{if($("sync-remember")?.checked&&cloudToken){sessionStorage.setItem(SESSION_KEY,JSON.stringify({token:cloudToken,owner:cloudOwner,resume:!!resume}));}
@@ -635,7 +636,7 @@ async function cloudAction(initialize=false,refresh=false){
     if(!cloudConnected)localSnapshot=structuredClone(paperState);
     cloudToken=token;cloudConnected=true;cloudFault=false;
     $("sync-token").value="";applyCloud(data);
-    if(!refresh)rememberCloudSession(false);
+    if(!refresh&&!restorePending)rememberCloudSession(false);
     cloudStatus("Cloud · sola lettura · revisione "+data.revision+(data.state.syncLeaseUntil>Date.now()?" · sessione operativa in corso":" · nessun motore attivo"));
   }catch(error){remoteReadFailed=true;showRemoteState();cloudStatus("Errore cloud: "+error.message);}
   finally{cloudBusy=false;renderPaper();}
@@ -685,17 +686,19 @@ async function restoreCloudSession(){
   if(!saved?.token)return;
   $("sync-remember").checked=true;
   $("sync-token").value=saved.token;
+  restorePending=true;
   await cloudAction();
-  if(!cloudConnected||!saved.resume)return;
-  cloudBusy=true;restorePending=true;renderPaper();
+  if(!cloudConnected||!saved.resume){restorePending=false;if(cloudConnected)rememberCloudSession(false);renderPaper();return;}
+  cloudBusy=true;renderPaper();
   try{
     const data=await cloudRequest("GET",cloudToken);
-    if(!data.exists||!data.state.enabled||data.state.syncOwner!==cloudOwner){
-      cloudStatus("Connessione ripristinata in sola lettura: sessione precedente non più autorizzata.");return;
+    if(!data.exists||!data.state.enabled||data.state.syncOwner!==saved.owner){
+      rememberCloudSession(false);cloudStatus("Connessione ripristinata in sola lettura: sessione precedente non più autorizzata.");return;
     }
     // Same tab reload only. Claim by CAS before any processing. Preserve cursors.
     applyCloud(data);
     const snapshot=structuredClone(data.state);
+    snapshot.syncOwner=cloudOwner;
     snapshot.syncLeaseUntil=Date.now()+CLOUD_LEASE_MS;
     await writeCloudSnapshot(snapshot);
     const check=await cloudRequest("GET",cloudToken);

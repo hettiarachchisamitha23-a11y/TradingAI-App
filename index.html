@@ -46,6 +46,7 @@
     <section class="panel journal-panel">
       <div class="section-head"><div><p class="eyebrow">TRASPARENZA DEL MOTORE</p><h2>Registro decisioni & autovalutazione</h2></div><span class="tag" id="journal-count">0</span></div>
       <p class="muted journal-intro">Ogni candela da 15 minuti analizzata mentre la simulazione è attiva genera una voce con orario, segnale, motivazione, indicatori e una nota di autovalutazione. È un controllo basato su regole, non apprendimento automatico.</p>
+      <div class="notice"><strong>Backup locale</strong><p>Salva una copia delle operazioni di questo dispositivo prima di attivare la sincronizzazione. Il file contiene dati paper, non chiavi API.</p><button id="export-paper-state" class="button secondary-button" type="button">Esporta backup JSON</button><p id="export-status" class="small muted" aria-live="polite"></p></div>
       <div id="journal-empty" class="empty">Nessuna decisione registrata. Avvia la simulazione e il registro si popolerà alla prossima chiusura di candela.</div>
       <div id="journal-list" class="journal-list"></div><button id="journal-toggle" class="button secondary-button" style="display:none">Mostra tutte le decisioni</button>
     </section>

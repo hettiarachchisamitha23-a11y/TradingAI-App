@@ -9,7 +9,7 @@ const SLIPPAGE_RATE = 0.0005;
 const STOP_LOSS = 0.02;
 const TAKE_PROFIT = 0.04;
 const RISK_RATE = 0.01;
-const PAIRS = [{symbol:"BTC/EUR",api:"BTC-EUR",key:"btc"},{symbol:"ETH/EUR",api:"ETH-EUR",key:"eth"},{symbol:"SOL/EUR",api:"SOL-EUR",key:"sol"}];
+const PAIRS = [{symbol:"BTC/EUR",api:"BTC-EUR",key:"btc",name:"Bitcoin"},{symbol:"ETH/EUR",api:"ETH-EUR",key:"eth",name:"Ethereum"},{symbol:"SOL/EUR",api:"SOL-EUR",key:"sol",name:"Solana"},{symbol:"XRP/EUR",api:"XRP-EUR",key:"xrp",name:"XRP"},{symbol:"ADA/EUR",api:"ADA-EUR",key:"ada",name:"Cardano"},{symbol:"DOGE/EUR",api:"DOGE-EUR",key:"doge",name:"Dogecoin"},{symbol:"LTC/EUR",api:"LTC-EUR",key:"ltc",name:"Litecoin"},{symbol:"AVAX/EUR",api:"AVAX-EUR",key:"avax",name:"Avalanche"},{symbol:"LINK/EUR",api:"LINK-EUR",key:"link",name:"Chainlink"},{symbol:"BCH/EUR",api:"BCH-EUR",key:"bch",name:"Bitcoin Cash"}];
 const $ = (id) => document.getElementById(id);
 let paperState = null;
 let marketPrices = {};
@@ -17,7 +17,13 @@ let latestCandles = {};
 let latestTimeframes = {};
 let journalExpanded = false;
 let loadingCandles = false;
+let tickerPairs = new Set();
 
+function renderAssetLists(){
+  const watch=$("watchlist-rows"),grid=$("analysis-grid");
+  if(watch)watch.innerHTML=PAIRS.map(pair=>'<div class="watch-row"><div><b>'+pair.symbol+'</b><small>'+pair.name+'</small></div><span class="price-placeholder" id="price-'+pair.key+'">—</span><span class="muted" id="change-'+pair.key+'">In attesa dei dati</span></div>').join("");
+  if(grid)grid.innerHTML=PAIRS.map(pair=>'<article class="analysis-card"><div class="analysis-title"><b>'+pair.symbol+'</b><span id="signal-'+pair.key+'" class="signal neutral">IN ATTESA</span></div><div class="chart-wrap" id="chart-'+pair.key+'"></div><p class="context-line" id="context-'+pair.key+'">Contesto storico in caricamento…</p><p class="history-line" id="history-'+pair.key+'">Confronto con lo storico in caricamento…</p><div class="indicator-line"><span>RSI (14)</span><strong id="rsi-'+pair.key+'">—</strong></div><div class="indicator-line"><span>SMA 20 / 50</span><strong id="sma-'+pair.key+'">—</strong></div><div class="indicator-line"><span>MACD</span><strong id="macd-'+pair.key+'">—</strong></div><small id="analysis-time-'+pair.key+'">Storico non caricato</small></article>').join("");
+}
 function openDatabase() {
   return new Promise((resolve, reject) => {
     if (!("indexedDB" in window)) return reject(new Error("IndexedDB non disponibile"));
@@ -186,7 +192,7 @@ function renderPriceChart(pair,candles){
   const p=arr=>arr.map(([i,v])=>x(i).toFixed(1)+","+y(v).toFixed(1)).join(" ");
   host.innerHTML='<svg viewBox="0 0 600 205" role="img" aria-label="Grafico '+pair.symbol+'">'+
   '<line x1="20" y1="30" x2="580" y2="30" stroke="#29384a"/><line x1="20" y1="110" x2="580" y2="110" stroke="#29384a"/><line x1="20" y1="190" x2="580" y2="190" stroke="#29384a"/>'+
-  '<polyline points="'+p(s50)+'" fill="none" stroke="#d4a85d" stroke-width="2"/><polyline points="'+p(s20)+'" fill="none" stroke="#8baeff" stroke-width="2"/><polyline points="'+points(closes)+'" fill="none" stroke="#57d6a0" stroke-width="2.2"/></svg>'+
+  '<polyline points="'+p(s50)+'" fill="none" stroke="#d4a85d" stroke-width="2"/><polyline points="'+p(s20)+'" fill="none" stroke="#d6b16d" stroke-width="2"/><polyline points="'+points(closes)+'" fill="none" stroke="#57d6a0" stroke-width="2.2"/></svg>'+
   '<div class="chart-range"><span>Min '+euro(min)+'</span><span>Max '+euro(max)+'</span><span>Ultime '+data.length+' candele 15m</span></div>';
 }
 function renderContext(pair,closed){
@@ -261,6 +267,7 @@ async function loadMarket(){
     const payload=await response.json();
     if(!Array.isArray(payload.data))throw new Error("Formato dati non valido");
     let count=0;
+    tickerPairs=new Set();
     for(const ticker of payload.data){
       const pair=PAIRS.find(p=>p.symbol===ticker.symbol);if(!pair||!ticker.last_price)continue;
       const price=Number(ticker.last_price);marketPrices[pair.key]=price;
@@ -268,13 +275,14 @@ async function loadMarket(){
       const change=Number(ticker.price_change_24h),previous=price-change;
       const percent=previous>0?change/previous*100:NaN;
       $("change-"+pair.key).textContent=Number.isFinite(percent)?(percent>=0?"+":"")+number(percent,2)+"% 24h":"Prezzo aggiornato";
+      tickerPairs.add(pair.key);
       count++;
     }
-    if(count!==3)throw new Error("Ticker mancanti");
+    if(count===0)throw new Error("Nessun ticker disponibile");
     const time=payload.metadata?.timestamp?new Date(payload.metadata.timestamp):new Date();
     $("market-updated").textContent="Ultimo aggiornamento: "+time.toLocaleTimeString("it-IT");
-    $("market-status").textContent="Feed Revolut X collegato";
-    $("connection-status").textContent="Backend online · Mercato collegato";
+    $("market-status").textContent="Ticker live disponibili: "+count+"/"+PAIRS.length+". Le altre coppie useranno i prezzi dell ultima candela chiusa.";
+    $("connection-status").textContent="Backend online · "+count+"/"+PAIRS.length+" ticker live";
     renderPaper();
   }catch(error){
     $("market-status").textContent="Feed di mercato non disponibile";
@@ -351,7 +359,7 @@ async function processClosedCandle(pair,candle,ind,signal){
   }else if(signal==="BUY"){
     if(Object.keys(paperState.positions).length>=3){
       addJournalEntry(pair,candle,ind,signal,"NESSUN INGRESSO",
-        "Limite raggiunto: sono già aperte 3 posizioni, una per ciascuna coppia.",
+        "Limite raggiunto: massimo 3 posizioni contemporanee.",
         "Non aumentare l'esposizione solo per inseguire un segnale; rivalutare il limite solo dopo test separati.");
       return;
     }
@@ -423,6 +431,10 @@ async function loadCandles(){
         frames[15]=await requestCandles(pair,15);
         latestCandles[pair.key]=frames[15];
         latestTimeframes[pair.key]=frames;
+        if(!tickerPairs.has(pair.key)){
+          const last=frames[15].filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now()).at(-1);
+          if(last){marketPrices[pair.key]=Number(last.close);$("price-"+pair.key).textContent=euro(Number(last.close));$("change-"+pair.key).textContent="Ultima candela chiusa 15m";}
+        }
       }catch(error){
         errors.push(pair.symbol+" 15m: "+error.message);
         $("signal-"+pair.key).textContent="DATI NON DISPONIBILI";
@@ -476,10 +488,10 @@ async function loadCandles(){
     }
 
     const engine=paperState.enabled?"Motore attivo":"Motore fermo: i segnali sono analizzati ma non vengono registrate operazioni";
-    if(valid===3&&errors.length===0&&contextReady>=6){
+    if(valid===PAIRS.length&&errors.length===0&&contextReady>=PAIRS.length*2){
       $("analysis-status").textContent="Analisi aggiornata: "+engine+". Ingressi 15m, contesto 1H/4H disponibile.";
     }else if(valid>0){
-      $("analysis-status").textContent="Analisi 15m valida per "+valid+"/3 coppie. "+engine+". "+(errors.length?"Errori: "+errors.join(" · "):"Contesto superiore parzialmente disponibile.");
+      $("analysis-status").textContent="Analisi 15m valida per "+valid+"/"+PAIRS.length+" coppie. "+engine+". "+(errors.length?"Errori: "+errors.join(" · "):"Contesto superiore parzialmente disponibile.");
     }else{
       $("analysis-status").textContent="Nessuna decisione: storico 15m non disponibile. Il sistema riproverà automaticamente.";
     }
@@ -524,6 +536,6 @@ if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }
 (async()=>{
-  try{await loadPaperState();await loadMarket();await loadCandles();setInterval(loadMarket,30000);setInterval(loadCandles,300000);}
+  try{renderAssetLists();await loadPaperState();await loadMarket();await loadCandles();setInterval(loadMarket,30000);setInterval(loadCandles,300000);}
   catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
 })();

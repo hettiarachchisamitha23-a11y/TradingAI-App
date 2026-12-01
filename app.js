@@ -272,9 +272,11 @@ function renderAnalysis(pair,candles){
 }
 async function loadMarket(){
   try{
-    const response=await fetch(API_BASE+"/market",{cache:"no-store"});
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+    let payload;
+    try{const response=await fetch(API_BASE+"/market",{cache:"no-store",signal:controller.signal});
     if(!response.ok)throw new Error("HTTP "+response.status);
-    const payload=await response.json();
+    payload=await response.json();}finally{clearTimeout(timeout);}
     if(!Array.isArray(payload.data))throw new Error("Formato dati non valido");
     let count=0;
     tickerPairs=new Set();
@@ -413,12 +415,12 @@ async function requestCandles(pair,interval){
     try{
       const controller=new AbortController();
       const timeout=setTimeout(()=>controller.abort(),10000);
-      let response;
+      let payload;
       try{
-        response=await fetch(API_BASE+"/candles?symbol="+pair.api+"&interval="+interval,{cache:"no-store",signal:controller.signal});
+        const response=await fetch(API_BASE+"/candles?symbol="+pair.api+"&interval="+interval,{cache:"no-store",signal:controller.signal});
+        if(!response.ok)throw new Error("HTTP "+response.status);
+        payload=await response.json();
       }finally{clearTimeout(timeout);}
-      if(!response.ok)throw new Error("HTTP "+response.status);
-      const payload=await response.json();
       if(!Array.isArray(payload.data))throw new Error("Formato storico non valido");
       return payload.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
     }catch(error){
@@ -435,6 +437,7 @@ async function loadCandles(){
   try{
     for(let i=0;i<PAIRS.length;i++){
       if(cloudStopRequested)break;
+      if(cloudWriter)await saveCloudState();
       const pair=PAIRS[i];
       // Mantiene l'ultimo contesto 1H/4H valido mentre aggiorna il timeframe operativo.
       const previousFrames=latestTimeframes[pair.key]||{};
@@ -456,7 +459,7 @@ async function loadCandles(){
       }
 
       if(cloudStopRequested)break;
-      if(cloudWriter && Date.now()>=cloudLeaseUntil){await cloudFailure(new Error("Sessione operativa scaduta"));break;}
+      if(cloudWriter)await saveCloudState();
       // Valuta subito la nuova candela 15m: non aspetta le richieste 1H/4H.
       const closed15=frames[15].filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
       if(closed15.length>=60){
@@ -466,6 +469,7 @@ async function loadCandles(){
         const previousLast=paperState.lastProcessed[pair.key];
         if(cloudWriter && paperState.enabled && !previousLast){
           paperState.lastProcessed[pair.key]=lastTime;
+          await persistPaperState();
         }else if(cloudWriter && paperState.enabled && lastTime>previousLast){
           for(let index=0;index<closed15.length;index++){
             if(cloudStopRequested)break;
@@ -488,6 +492,7 @@ async function loadCandles(){
       // ma non possono bloccare o annullare la valutazione 15m già eseguita.
       for(const interval of [60,240]){
         if(cloudStopRequested)break;
+        if(cloudWriter)await saveCloudState();
         try{
           const higher=await requestCandles(pair,interval);
           if(higher.length>=60)contextReady++;
@@ -609,7 +614,13 @@ async function writeCloudSnapshot(snapshot){
 async function saveCloudState(force=false){
   if(!cloudWriter||cloudFault)throw Error("Motore cloud non autorizzato");
   try{
-    if(Date.now()>=cloudLeaseUntil)throw Error("Sessione operativa scaduta");
+    if(Date.now()>=cloudLeaseUntil){
+      // A paused or delayed client may reclaim only its own unchanged committed state.
+      // Never replay an uncertain write or override a newer owner/revision.
+      const check=await cloudRequest("GET",cloudToken);
+      if(!check.exists||check.revision!==cloudRevision||!check.state?.enabled||check.state.syncOwner!==cloudOwner||JSON.stringify(paperState)!==lastCloudJson)throw Error("Sessione scaduta: verifica manuale necessaria");
+      force=true;
+    }
     const snapshot=structuredClone(paperState);
     const changed=JSON.stringify(snapshot)!==lastCloudJson;
     if(!force&&!changed&&cloudLeaseUntil-Date.now()>240000)return;
@@ -766,6 +777,6 @@ if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }
 (async()=>{
-  try{renderAssetLists();await loadPaperState();await restoreCloudSession();await loadMarket();await loadCandles();setInterval(loadMarket,30000);setInterval(loadCandles,300000);}
+  try{renderAssetLists();await loadPaperState();await restoreCloudSession();setInterval(loadMarket,30000);setInterval(loadCandles,300000);await loadMarket();await loadCandles();}
   catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
 })();

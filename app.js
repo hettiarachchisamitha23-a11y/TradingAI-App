@@ -583,7 +583,7 @@ async function cloudRequest(method,token,body){
       ...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal
     });
     const data=await response.json();
-    if(!response.ok)throw new Error(response.status===409?"Conflitto di revisione: nessuna sovrascrittura.":(data.error||"HTTP "+response.status));
+    if(!response.ok){const e=new Error(response.status===409?"Conflitto di revisione: nessuna sovrascrittura.":"HTTP "+response.status);e.status=response.status;throw e;}
     return data;
   }finally{clearTimeout(timeout);}
 }
@@ -596,7 +596,14 @@ function applyCloud(data){
   $("starting-balance").value=String(paperState.startingBalance);
   renderCloudState(data);renderPaper();
 }
+function engineDiagnostic(event,error){
+  // No token, owner identity, request body or raw server response in diagnostics.
+  const item={time:new Date().toISOString(),event,revision:cloudRevision,status:Number(error?.status)||null,kind:error?.name==="AbortError"?"timeout":error instanceof TypeError?"network":error?.status?"http":"other"};
+  try{const key="tradingai-engine-diagnostics-v1";const rows=JSON.parse(localStorage.getItem(key)||"[]");rows.push(item);localStorage.setItem(key,JSON.stringify(rows.slice(-500)));}catch{}
+}
+function transientCloudError(e){return e?.name==="AbortError"||e instanceof TypeError||e?.status===429||e?.status>=500;}
 async function cloudFailure(error){
+  engineDiagnostic("SUSPENDED",error);
   cloudWriter=false;cloudFault=true;cloudStopRequested=false;cloudOperateAllowed=false;restorePending=false;remoteReadFailed=true;rememberCloudSession(false);showRemoteState();
   const candidate=structuredClone(paperState);candidate.enabled=false;
   paperState.enabled=false;
@@ -605,8 +612,24 @@ async function cloudFailure(error){
   renderPaper();
 }
 async function writeCloudSnapshot(snapshot){
-  const result=await cloudRequest("PUT",cloudToken,{revision:cloudRevision,state:snapshot});
-  if(!result.saved||result.revision!==cloudRevision+1)throw Error("Conferma di scrittura non valida");
+  const base=cloudRevision;
+  let result;
+  for(let attempt=0;attempt<3;attempt++){
+    try{result=await cloudRequest("PUT",cloudToken,{revision:base,state:snapshot});break;}
+    catch(error){
+      if(!transientCloudError(error))throw error;
+      engineDiagnostic("WRITE_RETRY",error);
+      cloudStatus("Connessione instabile · verifica salvataggio prima di riprovare");
+      await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));
+      const check=await cloudRequest("GET",cloudToken);
+      if(check.exists&&check.revision===base+1&&JSON.stringify(check.state)===JSON.stringify(snapshot)){
+        result={saved:true,revision:check.revision};break;
+      }
+      if(!check.exists||check.revision!==base)throw Error("Conflitto dopo errore di rete: verifica manuale necessaria");
+      if(attempt===2|| (snapshot.enabled&&Number(snapshot.syncLeaseUntil)<=Date.now()))throw error;
+    }
+  }
+  if(!result?.saved||result.revision!==base+1)throw Error("Conferma di scrittura non valida");
   cloudRevision=result.revision;
   lastCloudJson=JSON.stringify(snapshot);
   renderCloudState({exists:true,revision:cloudRevision,state:snapshot});
@@ -664,7 +687,7 @@ async function toggleCloudEngine(confirmed=false){
       snapshot.enabled=false;delete snapshot.syncOwner;delete snapshot.syncLeaseUntil;
       await writeCloudSnapshot(snapshot);
       paperState=snapshot;cloudWriter=false;cloudLeaseUntil=0;cloudOperateAllowed=false;rememberCloudSession(false);
-      cloudStatus("Motore fermato · archivio salvato · revisione "+cloudRevision);
+      engineDiagnostic("STOPPED");cloudStatus("Motore fermato · archivio salvato · revisione "+cloudRevision);
     }else{
       const data=await cloudRequest("GET",cloudToken);
       if(!data.exists)throw Error("Archivio cloud non disponibile");
@@ -682,7 +705,7 @@ async function toggleCloudEngine(confirmed=false){
       const check=await cloudRequest("GET",cloudToken);
       if(check.revision!==cloudRevision||check.state?.syncOwner!==cloudOwner||check.state?.syncLeaseUntil!==snapshot.syncLeaseUntil)throw Error("Protezione sessione non confermata dal server");
       cloudWriter=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;rememberCloudSession(true);
-      cloudStatus("Motore cloud operativo · revisione "+cloudRevision);
+      engineDiagnostic("STARTED");cloudStatus("Motore cloud operativo · revisione "+cloudRevision);
     }
   }catch(error){await cloudFailure(error);}
   finally{cloudBusy=false;renderPaper();}
@@ -712,7 +735,7 @@ async function restoreCloudSession(){
     const check=await cloudRequest("GET",cloudToken);
     if(check.revision!==cloudRevision||check.state?.syncOwner!==cloudOwner||check.state?.syncLeaseUntil!==snapshot.syncLeaseUntil)throw Error("Ripristino non confermato");
     cloudWriter=true;cloudOperateAllowed=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;
-    rememberCloudSession(true);cloudStatus("Sessione operativa ripristinata · revisione "+cloudRevision);
+    rememberCloudSession(true);engineDiagnostic("RESTORED");cloudStatus("Sessione operativa ripristinata · revisione "+cloudRevision);
   }catch(error){await cloudFailure(error);}
   finally{restorePending=false;cloudBusy=false;renderPaper();}
 }

@@ -388,51 +388,92 @@ async function processClosedCandle(pair,candle,ind,signal){
       "Nessuna azione è preferibile a un ingresso senza conferme; verificare se i filtri sono troppo restrittivi solo su un campione di dati.");
   }
 }
+async function requestCandles(pair,interval){
+  let lastError=null;
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const response=await fetch(API_BASE+"/candles?symbol="+pair.api+"&interval="+interval,{cache:"no-store"});
+      if(!response.ok)throw new Error("HTTP "+response.status);
+      const payload=await response.json();
+      if(!Array.isArray(payload.data))throw new Error("Formato storico non valido");
+      return payload.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
+    }catch(error){
+      lastError=error;
+      if(attempt===0)await new Promise(resolve=>setTimeout(resolve,900));
+    }
+  }
+  throw lastError||new Error("Richiesta non riuscita");
+}
 async function loadCandles(){
   if(loadingCandles)return;loadingCandles=true;
+  const errors=[];
+  let valid=0,contextReady=0;
   try{
-    let valid=0;
     for(let i=0;i<PAIRS.length;i++){
       const pair=PAIRS[i];
-      const frames={};
-      for(const interval of [15,60,240]){
-        const response=await fetch(API_BASE+"/candles?symbol="+pair.api+"&interval="+interval,{cache:"no-store"});
-        if(!response.ok)throw new Error(pair.symbol+" "+interval+"m HTTP "+response.status);
-        const payload=await response.json();
-        if(!Array.isArray(payload.data))throw new Error("Storico non valido: "+pair.symbol+" "+interval+"m");
-        frames[interval]=payload.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
-        if(interval!==240)await new Promise(resolve=>setTimeout(resolve,350));
-      }
-      latestTimeframes[pair.key]=frames;
-      const candles=frames[15];
-      latestCandles[pair.key]=candles;
-      const result=renderAnalysis(pair,candles);
-      if(result){
-        valid++;
-        const lastIndex=result.closed.length-1;
-        const lastTime=timestamp(result.closed[lastIndex].start);
-        const previousLast=paperState.lastProcessed[pair.key];
-        if(!previousLast){
-          paperState.lastProcessed[pair.key]=lastTime;
-        }else if(lastTime>previousLast){
-          for(let index=0;index<result.closed.length;index++){
-            const candle=result.closed[index],candleTime=timestamp(candle.start);
-            if(candleTime<=paperState.lastProcessed[pair.key])continue;
-            const ind=calculateIndicators(result.closed,index);
-            const prev=index>0?calculateIndicators(result.closed,index-1):null;
-            const context=getMultiContext(pair,candleTime+INTERVAL_MS);
-            await processClosedCandle(pair,candle,ind,getSignal(ind,prev,context));
-            paperState.lastProcessed[pair.key]=candleTime;
+      const frames={15:[],60:[],240:[]};
+      try{
+        // Il timeframe operativo viene caricato per primo e non dipende dagli altri.
+        frames[15]=await requestCandles(pair,15);
+        latestCandles[pair.key]=frames[15];
+        latestTimeframes[pair.key]=frames;
+        const result=renderAnalysis(pair,frames[15]);
+        if(result){
+          valid++;
+          const lastIndex=result.closed.length-1;
+          const lastTime=timestamp(result.closed[lastIndex].start);
+          const previousLast=paperState.lastProcessed[pair.key];
+          if(!previousLast){
+            paperState.lastProcessed[pair.key]=lastTime;
+          }else if(lastTime>previousLast){
+            for(let index=0;index<result.closed.length;index++){
+              const candle=result.closed[index],candleTime=timestamp(candle.start);
+              if(candleTime<=paperState.lastProcessed[pair.key])continue;
+              const ind=calculateIndicators(result.closed,index);
+              const prev=index>0?calculateIndicators(result.closed,index-1):null;
+              const context=getMultiContext(pair,candleTime+INTERVAL_MS);
+              await processClosedCandle(pair,candle,ind,getSignal(ind,prev,context));
+              paperState.lastProcessed[pair.key]=candleTime;
+            }
           }
+          await persistPaperState();
         }
-        await persistPaperState();
+      }catch(error){
+        errors.push(pair.symbol+" 15m: "+error.message);
+        $( "signal-"+pair.key ).textContent="DATI NON DISPONIBILI";
+        $( "signal-"+pair.key ).className="signal neutral";
+        $( "analysis-time-"+pair.key ).textContent="Nuovo tentativo automatico al prossimo aggiornamento";
+        continue;
       }
-      if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,1200));
+
+      // 1H e 4H arricchiscono il contesto, ma un loro errore non blocca l'analisi 15m.
+      for(const interval of [60,240]){
+        try{
+          frames[interval]=await requestCandles(pair,interval);
+          if(frames[interval].length>=60)contextReady++;
+        }catch(error){
+          errors.push(pair.symbol+" "+interval+"m: "+error.message);
+          frames[interval]=[];
+        }
+        latestTimeframes[pair.key]=frames;
+        await new Promise(resolve=>setTimeout(resolve,300));
+      }
+      const closed15=frames[15].filter(c=>timestamp(c.start)+INTERVAL_MS<=Date.now());
+      if(closed15.length>=60){
+        renderAnalysis(pair,frames[15]);
+      }
+      if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,700));
     }
-    $("analysis-status").textContent=valid===3?"Analisi multi-timeframe aggiornata: 15m per l’ingresso, 1H e 4H per il contesto storico.":"Storico in caricamento: servono almeno 60 candele chiuse per ogni timeframe.";
+    if(valid===3&&errors.length===0&&contextReady>=6){
+      $("analysis-status").textContent="Analisi aggiornata: ingressi 15m, contesto 1H e 4H disponibili.";
+    }else if(valid>0){
+      $("analysis-status").textContent="Analisi 15m disponibile per "+valid+"/3 coppie. "+(errors.length?"Contesto o coppie mancanti: "+errors.join(" · "):"Alcuni timeframe superiori sono ancora in caricamento.");
+    }else{
+      $("analysis-status").textContent="Storico 15m temporaneamente non disponibile. L'app riproverà automaticamente.";
+    }
     renderPaper();
   }catch(error){
-    $("analysis-status").textContent="Storico candele non disponibile: "+error.message;
+    $("analysis-status").textContent="Errore durante l'aggiornamento: "+error.message;
     console.warn("TradingAI candles:",error);
   }finally{loadingCandles=false;}
 }

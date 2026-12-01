@@ -521,6 +521,31 @@ $("save-settings").addEventListener("click",async()=>{
     $("save-message").textContent="Capitale virtuale salvato su questo iPhone/browser.";
   }catch(error){$("save-message").textContent="Impossibile salvare: "+error.message;}
 });
+$("export-paper-state")?.addEventListener("click",async()=>{
+  const status=$("export-status");
+  try{
+    if(!paperState)throw new Error("Nessuna simulazione caricata");
+    const backup={
+      format:"tradingai-paper-backup",
+      version:1,
+      exportedAt:new Date().toISOString(),
+      source:"local-indexeddb",
+      paperState:structuredClone(paperState)
+    };
+    const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement("a");
+    link.href=url;
+    link.download="TradingAI-backup-"+new Date().toISOString().slice(0,10)+".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    if(status)status.textContent="Backup preparato. Verifica che il file JSON sia stato salvato sul dispositivo.";
+  }catch(error){
+    if(status)status.textContent="Backup non riuscito: "+error.message;
+  }
+});
 $("journal-toggle")?.addEventListener("click",()=>{journalExpanded=!journalExpanded;renderJournal();});
 $("engine-toggle").addEventListener("click",async()=>{
   if(!paperState)return;

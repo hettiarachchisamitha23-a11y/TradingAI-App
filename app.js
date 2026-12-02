@@ -562,7 +562,7 @@ function renderCloudState(data){
   const st=data.state;
   remoteEngine={enabled:st.enabled,syncLeaseUntil:st.syncLeaseUntil,syncOwner:st.syncOwner};remoteCheckedAt=Date.now();remoteReadFailed=false;showRemoteState();
   const summary=document.createElement("p");
-  summary.textContent="Revisione "+data.revision+" · Posizioni aperte: "+Object.keys(st.positions).length+" · Operazioni chiuse: "+st.closedTrades.length+" · Decisioni: "+st.journal.length;
+  summary.textContent="Archivio originale (inattivo) · Revisione "+data.revision+" · Posizioni storiche non chiuse: "+Object.keys(st.positions).length+" · Operazioni chiuse: "+st.closedTrades.length+" · Decisioni: "+st.journal.length;
   list.append(summary);
   const realized=document.createElement("p");
   realized.textContent="Risultato realizzato: "+euro(st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0));
@@ -738,7 +738,7 @@ function renderLab(){
  msg.textContent="Ultimo ciclo: "+labTime(latest?.observedAt)+" · lettura server: "+labTime(d.checkedAt)+" · revisione "+d.revision+".";
  const equity=st.cash+Object.entries(st.positions).reduce((sum,[key,p])=>sum+p.quantity*(st.marks[key]||p.entryPrice),0);
  const total=d.counts.reduce((sum,c)=>sum+Number(c.n),0),ok=d.counts.find(c=>c.status==="OK")?.n||0;
- for(const [name,value] of [["Capitale stimato LAB",euro(equity)],["Risultato stimato",euro(equity-st.startingBalance)],["Liquidità",euro(st.cash)],["Posizioni aperte",String(Object.keys(st.positions).length)],["Operazioni chiuse",String(st.closedTrades.length)],["Cicli riusciti / totali",ok+" / "+total],["Storici in cache",d.cacheCount+" / 30"]]){
+ for(const [name,value] of [["Capitale stimato LAB",euro(equity)],["Risultato stimato",euro(equity-st.startingBalance)],["Liquidità",euro(st.cash)],["Posizioni aperte",Object.keys(st.positions).length+" / 5"],["Risultato realizzato LAB",euro(st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0))],["Operazioni chiuse",String(st.closedTrades.length)],["Cicli riusciti / totali",ok+" / "+total],["Storici in cache",d.cacheCount+" / 30"]]){
   const item=document.createElement("div"),label=document.createElement("span"),v=document.createElement("b");label.textContent=name;v.textContent=value;item.append(label,v);metrics.append(item);
  }
  for(const [key,p] of Object.entries(st.positions)){
@@ -757,7 +757,7 @@ function renderLab(){
 }
 async function refreshLab(){
  if(!$("lab-status")||labBusy||labControlBusy)return;
- if(!cloudConnected||!cloudToken){labData=null;labFresh=false;renderLab();$("lab-message").textContent="Collega il portafoglio cloud con il token già in uso per consultare il LAB.";return;}
+ if(!cloudConnected||!cloudToken){labData=null;labFresh=false;renderLab();$("lab-message").textContent="Collega Cloudflare con il token già in uso per consultare il portafoglio principale.";return;}
  const token=cloudToken,generation=labGeneration;labBusy=true;$("lab-refresh").disabled=true;$("lab-control").disabled=true;
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
  try{

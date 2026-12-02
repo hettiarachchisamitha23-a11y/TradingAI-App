@@ -110,8 +110,8 @@ function renderPaper() {
   showRemoteState();
   $("engine-detail").textContent=engineMessage|| (cloudStopRequested?"Arresto richiesto: conclusione del salvataggio in corso.":cloudWriter?"Salvataggio cloud automatico alla conclusione di ogni coppia elaborata.":cloudConnected?"Stai consultando l’archivio centrale. Nessuna operazione viene eseguita da questa sessione.":"Collega prima l’archivio cloud. La copia locale originale non viene modificata.");
   $("engine-toggle").textContent=cloudStopRequested?"Arresto in corso…":startQueued?"Avvio in corso…":cloudWriter?"Ferma simulazione cloud":"Avvia simulazione cloud";
-  $("engine-toggle").disabled=!cloudConnected||cloudBusy||restorePending||cloudStopRequested||cloudFault||startQueued||(!cloudWriter&&!cloudOperateAllowed);
-  const operate=$("sync-operate");if(operate){operate.disabled=!cloudConnected||cloudWriter||cloudFault||cloudBusy;operate.checked=cloudOperateAllowed;}
+  $("engine-toggle").disabled=true;$("engine-toggle").textContent="Motore precedente disabilitato";
+  const operate=$("sync-operate");if(operate){operate.disabled=true;operate.checked=false;}
   $("save-settings").disabled=cloudConnected||cloudBusy;
   renderJournal();
   const list=$("trades-list");
@@ -733,10 +733,11 @@ async function toggleCloudEngine(confirmed=false){
 $("sync-remember")?.addEventListener("change",()=>rememberCloudSession(cloudWriter));
 $("sync-operate")?.addEventListener("change",()=>{cloudOperateAllowed=$("sync-operate").checked;renderPaper();});
 
-let labData=null,labExpanded=false,labBusy=false,labGeneration=0;
+let labData=null,labExpanded=false,labBusy=false,labGeneration=0,labControlBusy=false,labFresh=false;
 function labTime(t){return Number.isFinite(Number(t))&&Number(t)>0?new Date(Number(t)).toLocaleString("it-IT"):"—";}
 function labRow(host,heading,detail){const row=document.createElement("div");row.className="notice";const title=document.createElement("strong"),body=document.createElement("p");title.textContent=heading;body.textContent=detail;row.append(title,body);host.append(row);}
 function renderLab(){
+ const control=$("lab-control");if(control){control.disabled=labBusy||labControlBusy||!labFresh||!cloudConnected||!labData;control.textContent=!labFresh||!labData?"Aggiorna stato server":labData.state.enabled?"Ferma Cloud LAB":"Avvia Cloud LAB";}
  const status=$("lab-status"),msg=$("lab-message"),metrics=$("lab-metrics"),trades=$("lab-trades"),events=$("lab-events");
  if(!status||!msg||!metrics||!trades||!events)return;
  metrics.replaceChildren();trades.replaceChildren();events.replaceChildren();
@@ -764,22 +765,41 @@ function renderLab(){
  $("lab-more").hidden=d.events.length<=5;$("lab-more").textContent=labExpanded?"Mostra ultimi 5 eventi":"Mostra fino a 50 eventi";
 }
 async function refreshLab(){
- if(!$("lab-status")||labBusy)return;
- if(!cloudConnected||!cloudToken){labData=null;renderLab();$("lab-message").textContent="Collega il portafoglio cloud con il token già in uso per consultare il LAB.";return;}
- const token=cloudToken,generation=labGeneration;labBusy=true;$("lab-refresh").disabled=true;
+ if(!$("lab-status")||labBusy||labControlBusy)return;
+ if(!cloudConnected||!cloudToken){labData=null;labFresh=false;renderLab();$("lab-message").textContent="Collega il portafoglio cloud con il token già in uso per consultare il LAB.";return;}
+ const token=cloudToken,generation=labGeneration;labBusy=true;$("lab-refresh").disabled=true;$("lab-control").disabled=true;
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
  try{
   const response=await fetch(API_BASE+"/lab/status",{method:"GET",cache:"no-store",headers:{Authorization:"Bearer "+token},signal:controller.signal});
   if(!response.ok)throw Error("HTTP "+response.status);
   const d=await response.json();if(!d.state||!Array.isArray(d.events)||!Array.isArray(d.counts))throw Error("Formato non valido");
   if(generation!==labGeneration||token!==cloudToken||!cloudConnected)return;
-  labData=d;renderLab();
- }catch(e){if(generation===labGeneration){$("lab-status").textContent="LETTURA NON RIUSCITA";$("lab-message").textContent="Ultima lettura non riuscita ("+(e.name==="AbortError"?"timeout":e.message)+"). I dati eventualmente visibili non sono aggiornati.";}}
- finally{clearTimeout(timeout);labBusy=false;$("lab-refresh").disabled=false;}
+  labData=d;labFresh=true;renderLab();
+ }catch(e){labFresh=false;if(generation===labGeneration){$("lab-status").textContent="LETTURA NON RIUSCITA";$("lab-message").textContent="Ultima lettura non riuscita ("+(e.name==="AbortError"?"timeout":e.message)+"). I dati eventualmente visibili non sono aggiornati.";}}
+ finally{clearTimeout(timeout);labBusy=false;$("lab-refresh").disabled=false;$("lab-control").disabled=!labFresh||!cloudConnected||!labData;}
 }
+async function toggleLab(){
+ if(labControlBusy||labBusy||!labFresh||!labData||!cloudConnected)return;
+ const enabled=!labData.state.enabled,token=cloudToken,generation=labGeneration;
+ if(!enabled&&!confirm("Fermare il Cloud LAB? Le posizioni rimangono aperte ma stop loss e take profit non saranno monitorati finché non riavvii il motore."))return;
+ labControlBusy=true;$("lab-control").disabled=true;$("lab-control-message").textContent="Invio comando al server…";
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
+ let acknowledged=false;
+ try{
+  const r=await fetch(API_BASE+"/lab/control",{method:"PUT",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({enabled}),signal:ctl.signal,cache:"no-store"});
+  if(!r.ok)throw Error("HTTP "+r.status);
+  const a=await r.json();if(a.enabled!==enabled)throw Error("Stato inatteso");
+  if(generation!==labGeneration||token!==cloudToken)return;
+  acknowledged=true;$("lab-control-message").textContent="Comando confermato dal server. Verifica dello stato…";
+ }catch(e){if(generation===labGeneration)$("lab-control-message").textContent="Esito non confermato: "+e.message+". Verifico lo stato prima di consentire un altro comando.";}
+ finally{clearTimeout(timer);labControlBusy=false;labFresh=false;await refreshLab();
+ if(generation===labGeneration&&cloudConnected&&labFresh&&acknowledged)$("lab-control-message").textContent=labData.state.enabled?"Server attivo: in attesa dei prossimi cicli.":"Server fermo. Posizioni conservate, protezioni sospese.";
+ }
+}
+$("lab-control")?.addEventListener("click",toggleLab);
 $("lab-refresh")?.addEventListener("click",refreshLab);
 $("lab-more")?.addEventListener("click",()=>{labExpanded=!labExpanded;renderLab();});
-$("sync-disconnect")?.addEventListener("click",()=>{if(!cloudConnected){labGeneration++;labData=null;renderLab();$("lab-message").textContent="Cloud scollegato."; }});
+$("sync-disconnect")?.addEventListener("click",()=>{if(!cloudConnected){labGeneration++;labData=null;labFresh=false;renderLab();$("lab-message").textContent="Cloud scollegato."; }});
 setInterval(refreshLab,30000);
 
 async function restoreCloudSession(){
@@ -789,7 +809,7 @@ async function restoreCloudSession(){
   $("sync-token").value=saved.token;
   restorePending=true;
   await cloudAction();
-  if(!cloudConnected||!saved.resume){restorePending=false;if(cloudConnected)rememberCloudSession(false);renderPaper();return;}
+  if(!cloudConnected||!saved.resume||true){restorePending=false;if(cloudConnected)rememberCloudSession(false);renderPaper();return;}
   cloudBusy=true;renderPaper();
   try{
     const data=await cloudRequest("GET",cloudToken);
@@ -863,7 +883,7 @@ $("export-paper-state")?.addEventListener("click",async()=>{
   }
 });
 $("journal-toggle")?.addEventListener("click",()=>{journalExpanded=!journalExpanded;renderJournal();});
-$("engine-toggle").addEventListener("click",()=>toggleCloudEngine());
+// Legacy motor control disabled during Cloud LAB testing.
 if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }

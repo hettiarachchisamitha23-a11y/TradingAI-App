@@ -728,12 +728,22 @@ let labData=null,labExpanded=false,labBusy=false,labGeneration=0,labControlBusy=
 function labTime(t){return Number.isFinite(Number(t))&&Number(t)>0?new Date(Number(t)).toLocaleString("it-IT"):"—";}
 function pnlClass(value){return !Number.isFinite(value)||value===0?"pnl-neutral":value>0?"pnl-positive":"pnl-negative";}
 function labRow(host,heading,detail,pnl){const row=document.createElement("div");row.className="notice";const title=document.createElement("strong"),body=document.createElement("p");title.textContent=heading;body.textContent=detail;if(Number.isFinite(pnl)){row.classList.add("lab-position",pnlClass(pnl));const amount=document.createElement("span");amount.className="position-pnl";amount.textContent=(pnl>0?"+":"")+euro(pnl);row.append(title,amount);}else row.append(title);row.append(body);host.append(row);}
+const LAB_REASONS={SEGNALE_NON_CONFERMATO:"Condizioni BUY non sufficienti",CANDELA_GIA_ELABORATA:"Candela già elaborata",NESSUNA_CONDIZIONE_USCITA:"Nessuna condizione di uscita",PRIMA_OSSERVAZIONE:"Prima osservazione: solo analisi",CANDELE_SALTATE:"Candele arretrate: nessun ingresso retroattivo",CANDELA_TROPPO_VECCHIA:"Candela troppo vecchia",BUY_CONFERMATO:"Condizioni BUY confermate",LIMITE_5_POSIZIONI:"Limite di 5 posizioni raggiunto",PREZZI_PORTAFOGLIO_NON_AGGIORNATI:"Prezzi del portafoglio non aggiornati",CAPITALE_INSUFFICIENTE:"Liquidità insufficiente",SELL_SENZA_POSIZIONE:"Segnale SELL senza posizione da chiudere",CHIUSURA_NEL_CICLO:"Posizione chiusa in questo ciclo: niente riacquisto"};
+const LAB_CONDITIONS={priceAboveSma20:"Prezzo > SMA20",sma20AboveSma50:"SMA20 > SMA50",macdAboveSignal:"MACD > segnale",rsiInRange:"RSI 45–72",h1Bull:"Trend 1H rialzista",h4Bull:"Trend 4H rialzista"};
+function labDecisionExplanation(x){
+ const fields=[];if(x.reason)fields.push(LAB_REASONS[x.reason]||x.reason);
+ if(x.trace?.buy){const t=x.trace;fields.push("BUY "+t.buyScore+"/6 (minimo "+t.requiredScore+", prezzo e MACD obbligatori)");fields.push(Object.entries(LAB_CONDITIONS).map(([k,label])=>(t.buy[k]?"✓ ":"✗ ")+label).join(" · "));fields.push("SELL "+t.sellScore+"/6");}
+ if(x.constraints){const c=x.constraints;fields.push("Posizioni "+c.openPositions+"/"+c.maxPositions+" · liquidità "+euro(c.cash)+" · importo previsto "+euro(c.notional)+" · fee "+euro(c.fee)+" · prezzi "+(c.marksFresh?"aggiornati":"non aggiornati"));}
+ if(Array.isArray(x.riskEvents))for(const t of x.riskEvents)fields.push(t.symbol+" · "+t.reason+" · "+euro(t.pnl));
+ if(x.missingQuotes?.length)fields.push("Quotazioni mancanti: "+x.missingQuotes.join(", "));
+ return fields;
+}
 function renderLab(){
  const control=$("lab-control");if(control){control.disabled=labBusy||labControlBusy||!labFresh||!cloudConnected||!labData;control.textContent=!labFresh||!labData?"Aggiorna stato server":labData.state.enabled?"Ferma Cloud LAB":"Avvia Cloud LAB";}
  const status=$("lab-status"),msg=$("lab-message"),metrics=$("lab-metrics"),trades=$("lab-trades"),events=$("lab-events");
  if(!status||!msg||!metrics||!trades||!events)return;
  metrics.replaceChildren();trades.replaceChildren();events.replaceChildren();
- if(!labData||!cloudConnected){status.textContent="NON VERIFICATO";$("lab-more").hidden=true;return;}
+ if(!labData||!cloudConnected){$("lab-audit")?.replaceChildren();status.textContent="NON VERIFICATO";$("lab-more").hidden=true;return;}
  const d=labData,st=d.state,latest=d.events[0],age=latest?Math.max(0,Date.now()-latest.observedAt):Infinity;
  status.textContent=!st.enabled?"DISABILITATO":age>180000?"ULTIMO CICLO NON RECENTE":latest.status==="OK"?"ATTIVO · ULTIMO CICLO OK":"ATTIVO · "+latest.status;
  msg.textContent="Ultimo aggiornamento: "+labTime(latest?.observedAt)+".";
@@ -750,10 +760,11 @@ function renderLab(){
  if(!trades.childElementCount)labRow(trades,"Nessuna operazione LAB","Il motore non ha ancora registrato acquisti o chiusure.");
  for(const e of d.events.slice(0,labExpanded?50:5)){
   const x=e.detail||{},heading=labTime(e.observedAt)+" · "+e.symbol+" · "+(x.action||e.status);
-  const fields=[x.signal?"Segnale "+x.signal:"",x.error||"",x.candleEnd?"Candela chiusa "+labTime(x.candleEnd):"",x.observedAt?"Decisione "+labTime(x.observedAt):"",Number.isFinite(x.price)?"Prezzo osservato "+euro(x.price):"",x.ind?"RSI "+number(x.ind.rsi)+" | SMA20 "+number(x.ind.sma20,4)+" | SMA50 "+number(x.ind.sma50,4)+" | MACD diff "+number(x.ind.macd-x.ind.macdSignal,6):"",x.context?"1H "+x.context.h1+" / 4H "+x.context.h4:"",x.action==="STORICO_SOLO_ANALISI"?"Prima osservazione o storico arretrato: nessun ingresso.":"",x.action==="ATTESA"?"Nessun segnale BUY confermato.":"",x.action==="ALREADY_PROCESSED"?"Candela già elaborata: nessuna duplicazione.":"",x.trade?.reason||"",Number.isFinite(x.requests)?"Richieste "+x.requests+" | cache "+x.cacheHits:""].filter(Boolean);
+  const fields=[...labDecisionExplanation(x),x.signal?"Segnale "+x.signal:"",x.error||"",x.candleEnd?"Candela chiusa "+labTime(x.candleEnd):"",x.observedAt?"Decisione "+labTime(x.observedAt):"",Number.isFinite(x.price)?"Prezzo osservato "+euro(x.price):"",x.ind?"RSI "+number(x.ind.rsi)+" | SMA20 "+number(x.ind.sma20,4)+" | SMA50 "+number(x.ind.sma50,4)+" | MACD diff "+number(x.ind.macd-x.ind.macdSignal,6):"",x.context?"1H "+x.context.h1+" / 4H "+x.context.h4:"",x.action==="STORICO_SOLO_ANALISI"?"Prima osservazione o storico arretrato: nessun ingresso.":"",x.action==="ATTESA"?"Nessun segnale BUY confermato.":"",x.action==="ALREADY_PROCESSED"?"Candela già elaborata: nessuna duplicazione.":"",x.trade?.reason||"",Number.isFinite(x.requests)?"Richieste "+x.requests+" | cache "+x.cacheHits:""].filter(Boolean);
   labRow(events,heading,fields.join(" · "));
  }
  if(!events.childElementCount)labRow(events,"Nessun evento registrato","Non è ancora possibile confermare l'attività del server.");
+ const auditHost=$("lab-audit");if(auditHost){auditHost.replaceChildren();for(const a of (d.audit||[]))labRow(auditHost,labTime(a.recorded_at)+" · "+a.kind+" · "+a.outcome,a.reason+(a.requested_enabled==null?"":a.requested_enabled?" · richiesta avvio":" · richiesta arresto"));if(!auditHost.childElementCount)labRow(auditHost,"Nessun evento di controllo registrato","Gli eventi precedenti alla nuova versione non sono ricostruiti.");}
  $("lab-more").hidden=d.events.length<=5;$("lab-more").textContent=labExpanded?"Mostra ultimi 5 eventi":"Mostra fino a 50 eventi";
 }
 async function refreshLab(){

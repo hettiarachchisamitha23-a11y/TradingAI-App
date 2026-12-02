@@ -20,6 +20,16 @@
       <div><p class="eyebrow">PANORAMICA</p><h1>Il mercato, sotto controllo.</h1><p class="muted">Analisi e simulazione. Nessun ordine reale viene inviato.</p></div>
       <div class="status-card"><span class="status-dot"></span><span id="connection-status">Dati di mercato non collegati</span></div>
     </section>
+    <section class="panel" id="cloud-lab">
+      <div class="section-head"><div><p class="eyebrow">MOTORE REMOTO · SOLO SIMULAZIONE</p><h2>Cloud LAB — Monitoraggio 24/7</h2></div><span class="tag" id="lab-status">NON VERIFICATO</span></div>
+      <p class="muted" id="lab-message" aria-live="polite">Collega il portafoglio cloud con il token già in uso per consultare il LAB. Non avvia il motore locale.</p>
+      <button id="lab-refresh" class="button secondary-button" type="button">Aggiorna Cloud LAB</button>
+      <div id="lab-metrics" class="strategy-grid"></div>
+      <h3>Posizioni e operazioni LAB</h3><div id="lab-trades" class="trades-list"></div>
+      <h3>Decisioni e log del server</h3><div id="lab-events" class="journal-list"></div>
+      <button id="lab-more" class="button secondary-button" type="button" hidden>Mostra ultimi 50 eventi</button>
+      <p class="small muted">Archivio LAB separato dal portafoglio originale. Prezzi dell'ultima osservazione, non quotazioni in tempo reale. Nessun ordine reale.</p>
+    </section>
     <section class="grid metrics">
       <article class="panel metric"><span>Saldo simulato</span><strong id="balance">€ 10.000,00</strong><small>Capitale virtuale iniziale</small></article>
       <article class="panel metric"><span>Risultato paper</span><strong id="pnl">€ 0,00</strong><small>Profitto / perdita simulata</small></article>
@@ -83,6 +93,6 @@
     <p class="disclaimer">TradingAI è in fase iniziale. I dati e le simulazioni non costituiscono consulenza finanziaria. Il paper trading non garantisce risultati futuri. Modalità reale disabilitata.</p>
   </main>
   <footer>TradingAI <span>Versione 0.1.0 · dati locali sul dispositivo</span></footer>
-  <script src="./app.js?v=19" defer></script>
+  <script src="./app.js?v=20" defer></script>
 </body>
 </html>

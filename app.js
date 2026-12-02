@@ -421,7 +421,7 @@ async function requestCandles(pair,interval){
  return f.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
 }
 async function loadCandles(){
-  if(loadingCandles||cloudBusy)return;loadingCandles=true;renderPaper();
+  if(loadingCandles||cloudBusy||!$("analysis-details")?.open)return;loadingCandles=true;renderPaper();
   const errors=[];
   let valid=0,contextReady=0,processedCandles=0;
   try{
@@ -666,7 +666,7 @@ async function cloudAction(initialize=false,refresh=false){
     cloudToken=token;cloudConnected=true;cloudFault=false;
     $("sync-token").value="";applyCloud(data);
     if(!refresh&&!restorePending)rememberCloudSession(false);
-    cloudStatus("Cloud · sola lettura · revisione "+data.revision+(data.state.syncLeaseUntil>Date.now()?" · sessione operativa in corso":" · nessun motore attivo"));
+    cloudStatus("Cloudflare collegato");
   }catch(error){remoteReadFailed=true;showRemoteState();cloudStatus("Errore cloud: "+error.message);}
   finally{cloudBusy=false;renderPaper();}
 }
@@ -726,7 +726,8 @@ $("sync-remember")?.addEventListener("change",()=>rememberCloudSession(cloudWrit
 
 let labData=null,labExpanded=false,labBusy=false,labGeneration=0,labControlBusy=false,labFresh=false;
 function labTime(t){return Number.isFinite(Number(t))&&Number(t)>0?new Date(Number(t)).toLocaleString("it-IT"):"—";}
-function labRow(host,heading,detail){const row=document.createElement("div");row.className="notice";const title=document.createElement("strong"),body=document.createElement("p");title.textContent=heading;body.textContent=detail;row.append(title,body);host.append(row);}
+function pnlClass(value){return !Number.isFinite(value)||value===0?"pnl-neutral":value>0?"pnl-positive":"pnl-negative";}
+function labRow(host,heading,detail,pnl){const row=document.createElement("div");row.className="notice";const title=document.createElement("strong"),body=document.createElement("p");title.textContent=heading;body.textContent=detail;if(Number.isFinite(pnl)){row.classList.add("lab-position",pnlClass(pnl));const amount=document.createElement("span");amount.className="position-pnl";amount.textContent=(pnl>0?"+":"")+euro(pnl);row.append(title,amount);}else row.append(title);row.append(body);host.append(row);}
 function renderLab(){
  const control=$("lab-control");if(control){control.disabled=labBusy||labControlBusy||!labFresh||!cloudConnected||!labData;control.textContent=!labFresh||!labData?"Aggiorna stato server":labData.state.enabled?"Ferma Cloud LAB":"Avvia Cloud LAB";}
  const status=$("lab-status"),msg=$("lab-message"),metrics=$("lab-metrics"),trades=$("lab-trades"),events=$("lab-events");
@@ -735,7 +736,7 @@ function renderLab(){
  if(!labData||!cloudConnected){status.textContent="NON VERIFICATO";$("lab-more").hidden=true;return;}
  const d=labData,st=d.state,latest=d.events[0],age=latest?Math.max(0,Date.now()-latest.observedAt):Infinity;
  status.textContent=!st.enabled?"DISABILITATO":age>180000?"ULTIMO CICLO NON RECENTE":latest.status==="OK"?"ATTIVO · ULTIMO CICLO OK":"ATTIVO · "+latest.status;
- msg.textContent="Ultimo ciclo: "+labTime(latest?.observedAt)+" · lettura server: "+labTime(d.checkedAt)+" · revisione "+d.revision+".";
+ msg.textContent="Ultimo aggiornamento: "+labTime(latest?.observedAt)+".";
  const equity=st.cash+Object.entries(st.positions).reduce((sum,[key,p])=>sum+p.quantity*(st.marks[key]||p.entryPrice),0);
  const total=d.counts.reduce((sum,c)=>sum+Number(c.n),0),ok=d.counts.find(c=>c.status==="OK")?.n||0;
  for(const [name,value] of [["Capitale stimato LAB",euro(equity)],["Risultato stimato",euro(equity-st.startingBalance)],["Liquidità",euro(st.cash)],["Posizioni aperte",Object.keys(st.positions).length+" / 5"],["Risultato realizzato LAB",euro(st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0))],["Operazioni chiuse",String(st.closedTrades.length)],["Cicli riusciti / totali",ok+" / "+total],["Storici in cache",d.cacheCount+" / 30"]]){
@@ -743,9 +744,9 @@ function renderLab(){
  }
  for(const [key,p] of Object.entries(st.positions)){
   const mark=st.marks[key]||p.entryPrice,pnl=(mark-p.entryPrice)*p.quantity-p.entryFee;
-  labRow(trades,key.toUpperCase()+" · APERTA · "+euro(pnl),"Entrata "+euro(p.entryPrice)+" | ultima osservazione "+euro(mark)+" | SL "+euro(p.stop)+" | TP "+euro(p.target)+" | apertura "+labTime(p.openedAt));
+  labRow(trades,key.toUpperCase()+" · APERTA","Entrata "+number(p.entryPrice,6)+" € | prezzo "+number(mark,6)+" € | SL "+number(p.stop,6)+" € | TP "+number(p.target,6)+" € | apertura "+labTime(p.openedAt),pnl);
  }
- for(const t of st.closedTrades.slice(-10).reverse())labRow(trades,t.symbol+" · CHIUSA · "+euro(t.pnl),t.reason+" | entrata "+euro(t.entryPrice)+" | uscita "+euro(t.exitPrice)+" | esecuzione "+labTime(t.closedAt));
+ for(const t of st.closedTrades.slice(-10).reverse())labRow(trades,t.symbol+" · CHIUSA",t.reason+" | entrata "+number(t.entryPrice,6)+" € | uscita "+number(t.exitPrice,6)+" € | esecuzione "+labTime(t.closedAt),Number(t.pnl));
  if(!trades.childElementCount)labRow(trades,"Nessuna operazione LAB","Il motore non ha ancora registrato acquisti o chiusure.");
  for(const e of d.events.slice(0,labExpanded?50:5)){
   const x=e.detail||{},heading=labTime(e.observedAt)+" · "+e.symbol+" · "+(x.action||e.status);
@@ -879,6 +880,6 @@ if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }
 (async()=>{
-  try{renderAssetLists();await loadPaperState();await restoreCloudSession();await refreshLab();setInterval(loadMarket,60000);setInterval(loadCandles,300000);await loadMarket();await loadCandles();}
+  try{renderAssetLists();await loadPaperState();await restoreCloudSession();await refreshLab();setInterval(loadMarket,60000);setInterval(loadCandles,300000);$("analysis-details")?.addEventListener("toggle",()=>{if($("analysis-details").open)void loadCandles();});await loadMarket();if($("analysis-details")?.open)await loadCandles();}
   catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
 })();

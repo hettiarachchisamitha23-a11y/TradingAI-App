@@ -23,6 +23,7 @@
     <section class="panel" id="cloud-lab">
       <div class="section-head"><div><p class="eyebrow">MOTORE REMOTO · SOLO SIMULAZIONE</p><h2>Cloud LAB — Monitoraggio 24/7</h2></div><span class="tag" id="lab-status">NON VERIFICATO</span></div>
       <p class="muted" id="lab-message" aria-live="polite">Collega il portafoglio cloud con il token già in uso per consultare il LAB. Non avvia il motore locale.</p>
+      <button id="lab-control" class="button" type="button" disabled>Attendi stato server</button><p id="lab-control-message" class="small muted" aria-live="polite"></p>
       <button id="lab-refresh" class="button secondary-button" type="button">Aggiorna Cloud LAB</button>
       <div id="lab-metrics" class="strategy-grid"></div>
       <h3>Posizioni e operazioni LAB</h3><div id="lab-trades" class="trades-list"></div>
@@ -47,9 +48,9 @@
       <p id="analysis-status" class="small muted" aria-live="polite">In attesa dello storico prezzi.</p>
     </section>
     <section class="panel engine-panel">
-      <div class="section-head"><div><p class="eyebrow">MOTORE AUTOMATICO</p><h2>Paper trading</h2></div><span class="tag safe">SOLO SIMULAZIONE</span></div>
+      <div class="section-head"><div><p class="eyebrow">ARCHIVIO PRECEDENTE</p><h2>Paper trading</h2></div><span class="tag safe">SOLO SIMULAZIONE</span></div>
       <p class="muted">Il motore simula entrate e uscite sui segnali confermati alla chiusura di ogni candela da 15 minuti. Non invia ordini a Revolut X.</p>
-      <div class="engine-controls"><div><strong id="engine-status">Motore fermo</strong><small id="engine-detail">Attiva la simulazione quando vuoi iniziare il test.</small></div><button id="engine-toggle" class="button">Avvia simulazione</button></div>
+      <div class="engine-controls"><div><strong id="engine-status">Motore fermo</strong><small id="engine-detail">Archivio precedente in sola lettura. Usa i comandi Cloud LAB sopra.</small></div><button id="engine-toggle" class="button" disabled>Avvia simulazione</button></div>
       <div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + momentum MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div>
       <p class="small muted">Parametri iniziali di test, non ottimizzati. Le prime operazioni potranno partire dopo la prossima chiusura di una candela da 15 minuti e la conferma del segnale.</p>
     </section>
@@ -60,7 +61,7 @@
       <label class="field"><input id="sync-remember" type="checkbox"> Ricorda la sessione in questa finestra (anche dopo ricarica)</label>
       <button id="sync-read" class="button secondary-button" type="button">Leggi archivio cloud</button>
       <button id="sync-initialize" class="button secondary-button" type="button">Trasferisci archivio locale (solo prima volta)</button>
-      <label class="field"><input id="sync-operate" type="checkbox" disabled> Abilita motore su questo dispositivo (solo iPhone)</label>
+      <label class="field"><input id="sync-operate" type="checkbox" disabled> Motore locale disabilitato durante il collaudo</label>
       <button id="sync-disconnect" class="button secondary-button" type="button">Disconnetti</button>
       <button id="sync-recovery" class="button secondary-button" type="button">Esporta copia di recupero</button>
       <p id="remote-engine-status" class="small muted" aria-live="polite">Motore remoto: stato non verificato</p>
@@ -93,6 +94,6 @@
     <p class="disclaimer">TradingAI è in fase iniziale. I dati e le simulazioni non costituiscono consulenza finanziaria. Il paper trading non garantisce risultati futuri. Modalità reale disabilitata.</p>
   </main>
   <footer>TradingAI <span>Versione 0.1.0 · dati locali sul dispositivo</span></footer>
-  <script src="./app.js?v=20" defer></script>
+  <script src="./app.js?v=21" defer></script>
 </body>
 </html>

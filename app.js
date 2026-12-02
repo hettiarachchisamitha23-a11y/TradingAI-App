@@ -106,12 +106,6 @@ function renderPaper() {
   $("trade-count").textContent=String(paperState.closedTrades.length);
   $("open-count").textContent=String(Object.keys(paperState.positions).length);
   $("realized-pnl").textContent=(getRealized()>0?"+":"")+euro(getRealized());
-  $("engine-status").textContent=startQueued?"Avvio richiesto · conclusione analisi in corso":restorePending?"Ripristino sessione…":cloudFault?"Motore locale sospeso":cloudWriter?(Date.now()<cloudLeaseUntil?"Motore locale operativo":"Sessione locale scaduta"):cloudConnected?"Motore locale fermo · sola lettura":"Collega il cloud";
-  showRemoteState();
-  $("engine-detail").textContent=engineMessage|| (cloudStopRequested?"Arresto richiesto: conclusione del salvataggio in corso.":cloudWriter?"Salvataggio cloud automatico alla conclusione di ogni coppia elaborata.":cloudConnected?"Stai consultando l’archivio centrale. Nessuna operazione viene eseguita da questa sessione.":"Collega prima l’archivio cloud. La copia locale originale non viene modificata.");
-  $("engine-toggle").textContent=cloudStopRequested?"Arresto in corso…":startQueued?"Avvio in corso…":cloudWriter?"Ferma simulazione cloud":"Avvia simulazione cloud";
-  $("engine-toggle").disabled=true;$("engine-toggle").textContent="Motore precedente disabilitato";
-  const operate=$("sync-operate");if(operate){operate.disabled=true;operate.checked=false;}
   $("save-settings").disabled=cloudConnected||cloudBusy;
   renderJournal();
   const list=$("trades-list");
@@ -731,7 +725,7 @@ async function toggleCloudEngine(confirmed=false){
   finally{cloudBusy=false;renderPaper();}
 }
 $("sync-remember")?.addEventListener("change",()=>rememberCloudSession(cloudWriter));
-$("sync-operate")?.addEventListener("change",()=>{cloudOperateAllowed=$("sync-operate").checked;renderPaper();});
+
 
 let labData=null,labExpanded=false,labBusy=false,labGeneration=0,labControlBusy=false,labFresh=false;
 function labTime(t){return Number.isFinite(Number(t))&&Number(t)>0?new Date(Number(t)).toLocaleString("it-IT"):"—";}
@@ -830,7 +824,7 @@ async function restoreCloudSession(){
   }catch(error){await cloudFailure(error);}
   finally{restorePending=false;cloudBusy=false;renderPaper();}
 }
-setInterval(showRemoteState,1000);
+
 $("sync-recovery")?.addEventListener("click",async()=>{
   try{
     const recovery=await readValue("settings","cloudRecovery");

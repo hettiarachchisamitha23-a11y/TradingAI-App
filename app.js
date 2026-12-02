@@ -534,15 +534,42 @@ $("save-settings").addEventListener("click",async()=>{
 // Client-cooperative lease: not a server-enforced authorization role.
 let cloudToken="",cloudBusy=false,cloudConnected=false,cloudWriter=false,cloudFault=false;
 let cloudRevision=0,localSnapshot=null,lastCloudJson="",cloudLeaseUntil=0,cloudOperateAllowed=false,cloudStopRequested=false;
-const SESSION_KEY="tradingai-cloud-session-v1";
-function readCloudSession(){try{return JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null");}catch{return null;}}
+const SESSION_KEY="tradingai-cloud-session-v2";
+const LEGACY_SESSION_KEY="tradingai-cloud-session-v1";
+const SESSION_TTL_MS=7*24*60*60*1000;
+let savedSessionExpiry=0,sessionStorageWarning="";
+function clearCloudSession(){
+  let ok=true;try{localStorage.removeItem(SESSION_KEY);}catch{ok=false;}
+  try{sessionStorage.removeItem(LEGACY_SESSION_KEY);}catch{}
+  savedSessionExpiry=0;return ok;
+}
+function readCloudSession(){
+  try{
+    const raw=localStorage.getItem(SESSION_KEY);
+    if(!raw)return null;
+    const saved=JSON.parse(raw);
+    if(typeof saved?.token!=="string"||!saved.token.trim()||!Number.isFinite(saved.expiresAt)||saved.expiresAt<=Date.now()||saved.expiresAt>Date.now()+SESSION_TTL_MS){clearCloudSession();return null;}
+    savedSessionExpiry=saved.expiresAt;return saved;
+  }catch{clearCloudSession();return null;}
+}
 const priorCloudSession=readCloudSession();
 const cloudOwner=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 let remoteEngine=null,remoteCheckedAt=0,remoteReadFailed=false,restorePending=false,startQueued=false;
 let engineMessage="",claimPending=false;
 function rememberCloudSession(resume=false){
-  try{if($("sync-remember")?.checked&&cloudToken){sessionStorage.setItem(SESSION_KEY,JSON.stringify({token:cloudToken,owner:cloudOwner,resume:!!resume}));}
-  else sessionStorage.removeItem(SESSION_KEY);}catch(e){cloudStatus("Memoria sessione non disponibile: "+e.message);}
+  sessionStorageWarning="";
+  if(!$("sync-remember")?.checked){
+    if(!clearCloudSession())sessionStorageWarning="Impossibile rimuovere la sessione salvata: cancella i dati del sito.";
+  }else if(cloudToken){
+    try{
+      const expiresAt=savedSessionExpiry>Date.now()?savedSessionExpiry:Date.now()+SESSION_TTL_MS;
+      localStorage.setItem(SESSION_KEY,JSON.stringify({token:cloudToken,expiresAt}));
+      savedSessionExpiry=expiresAt;
+      try{sessionStorage.removeItem(LEGACY_SESSION_KEY);}catch{}
+    }catch{sessionStorageWarning="Connessione attiva, ma memoria persistente non disponibile. Dovrai reinserire il token.";}
+  }
+  if(sessionStorageWarning)cloudStatus(sessionStorageWarning);
+  return !sessionStorageWarning;
 }
 function showRemoteState(){
   const el=$("remote-engine-status");if(!el)return;
@@ -665,9 +692,9 @@ async function cloudAction(initialize=false,refresh=false){
     if(!cloudConnected)localSnapshot=structuredClone(paperState);
     cloudToken=token;cloudConnected=true;cloudFault=false;
     $("sync-token").value="";applyCloud(data);
-    if(!refresh&&!restorePending)rememberCloudSession(false);
-    cloudStatus("Cloudflare collegato");
-  }catch(error){remoteReadFailed=true;showRemoteState();cloudStatus("Errore cloud: "+error.message);}
+    if(!refresh&&!restorePending){savedSessionExpiry=0;rememberCloudSession(false);}
+    cloudStatus(sessionStorageWarning||"Cloudflare collegato");
+  }catch(error){remoteReadFailed=true;showRemoteState();if(error.status===401){clearCloudSession();$("sync-remember").checked=false;cloudStatus("Sessione non autorizzata. Inserisci nuovamente il token.");}else cloudStatus("Errore cloud: "+error.message);}
   finally{cloudBusy=false;renderPaper();}
 }
 async function confirmClaim(snapshot){
@@ -811,27 +838,11 @@ async function restoreCloudSession(){
   $("sync-remember").checked=true;
   $("sync-token").value=saved.token;
   restorePending=true;
-  await cloudAction();
-  if(!cloudConnected||!saved.resume||true){restorePending=false;if(cloudConnected)rememberCloudSession(false);renderPaper();return;}
-  cloudBusy=true;renderPaper();
   try{
-    const data=await cloudRequest("GET",cloudToken);
-    if(!data.exists||!data.state.enabled||data.state.syncOwner!==saved.owner){
-      rememberCloudSession(false);cloudStatus("Connessione ripristinata in sola lettura: sessione precedente non più autorizzata.");return;
-    }
-    // Same tab reload only. Claim by CAS before any processing. Preserve cursors.
-    applyCloud(data);
-    const snapshot=structuredClone(data.state);
-    snapshot.syncOwner=cloudOwner;
-    snapshot.syncLeaseUntil=Date.now()+CLOUD_LEASE_MS;
-    await writeCloudSnapshot(snapshot);
-    claimPending=true;rememberCloudSession(true);
-    const check=await confirmClaim(snapshot);
-    claimPending=false;engineMessage="";
-    cloudWriter=true;cloudOperateAllowed=true;cloudLeaseUntil=snapshot.syncLeaseUntil;paperState=check.state;
-    rememberCloudSession(true);engineDiagnostic("RESTORED");cloudStatus("Sessione operativa ripristinata · revisione "+cloudRevision);
-  }catch(error){await cloudFailure(error);}
-  finally{restorePending=false;cloudBusy=false;renderPaper();}
+    await cloudAction();
+    if(cloudConnected){cloudStatus("Cloudflare collegato · sessione recuperata");}
+    else $("sync-token").value="";
+  }finally{restorePending=false;renderPaper();}
 }
 
 $("sync-recovery")?.addEventListener("click",async()=>{
@@ -847,11 +858,11 @@ $("sync-read")?.addEventListener("click",async()=>{await cloudAction();await ref
 $("sync-initialize")?.addEventListener("click",()=>cloudAction(true));
 $("sync-disconnect")?.addEventListener("click",()=>{
   if(cloudBusy||cloudWriter||startQueued){cloudStatus("Ferma il motore e attendi la fine del salvataggio prima di disconnettere.");return;}
-  try{sessionStorage.removeItem(SESSION_KEY);}catch{}
+  const removed=clearCloudSession();$("sync-remember").checked=false;
   cloudToken="";cloudConnected=false;cloudFault=false;cloudRevision=0;cloudOperateAllowed=false;remoteEngine=null;remoteCheckedAt=0;showRemoteState();
   if(localSnapshot){paperState=localSnapshot;localSnapshot=null;paperState.enabled=false;$("starting-balance").value=String(paperState.startingBalance);}
   $("sync-token").value="";$("sync-portfolio").replaceChildren();
-  cloudStatus("Disconnesso. Archivio locale originale invariato.");renderPaper();
+  cloudStatus(removed?"Disconnesso. Sessione salvata rimossa.":"Disconnesso. Impossibile eliminare il token salvato: cancella i dati del sito.");renderPaper();
 });
 setInterval(async()=>{
   if(cloudBusy||startQueued||!cloudConnected||cloudFault||(cloudWriter&&loadingCandles))return;

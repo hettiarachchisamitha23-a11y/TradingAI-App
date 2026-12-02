@@ -732,6 +732,56 @@ async function toggleCloudEngine(confirmed=false){
 }
 $("sync-remember")?.addEventListener("change",()=>rememberCloudSession(cloudWriter));
 $("sync-operate")?.addEventListener("change",()=>{cloudOperateAllowed=$("sync-operate").checked;renderPaper();});
+
+let labData=null,labExpanded=false,labBusy=false,labGeneration=0;
+function labTime(t){return Number.isFinite(Number(t))&&Number(t)>0?new Date(Number(t)).toLocaleString("it-IT"):"—";}
+function labRow(host,heading,detail){const row=document.createElement("div");row.className="notice";const title=document.createElement("strong"),body=document.createElement("p");title.textContent=heading;body.textContent=detail;row.append(title,body);host.append(row);}
+function renderLab(){
+ const status=$("lab-status"),msg=$("lab-message"),metrics=$("lab-metrics"),trades=$("lab-trades"),events=$("lab-events");
+ if(!status||!msg||!metrics||!trades||!events)return;
+ metrics.replaceChildren();trades.replaceChildren();events.replaceChildren();
+ if(!labData||!cloudConnected){status.textContent="NON VERIFICATO";$("lab-more").hidden=true;return;}
+ const d=labData,st=d.state,latest=d.events[0],age=latest?Math.max(0,Date.now()-latest.observedAt):Infinity;
+ status.textContent=!st.enabled?"DISABILITATO":age>180000?"ULTIMO CICLO NON RECENTE":latest.status==="OK"?"ATTIVO · ULTIMO CICLO OK":"ATTIVO · "+latest.status;
+ msg.textContent="Ultimo ciclo: "+labTime(latest?.observedAt)+" · lettura server: "+labTime(d.checkedAt)+" · revisione "+d.revision+".";
+ const equity=st.cash+Object.entries(st.positions).reduce((sum,[key,p])=>sum+p.quantity*(st.marks[key]||p.entryPrice),0);
+ const total=d.counts.reduce((sum,c)=>sum+Number(c.n),0),ok=d.counts.find(c=>c.status==="OK")?.n||0;
+ for(const [name,value] of [["Capitale stimato LAB",euro(equity)],["Risultato stimato",euro(equity-st.startingBalance)],["Liquidità",euro(st.cash)],["Posizioni aperte",String(Object.keys(st.positions).length)],["Operazioni chiuse",String(st.closedTrades.length)],["Cicli riusciti / totali",ok+" / "+total],["Storici in cache",d.cacheCount+" / 30"]]){
+  const item=document.createElement("div"),label=document.createElement("span"),v=document.createElement("b");label.textContent=name;v.textContent=value;item.append(label,v);metrics.append(item);
+ }
+ for(const [key,p] of Object.entries(st.positions)){
+  const mark=st.marks[key]||p.entryPrice,pnl=(mark-p.entryPrice)*p.quantity-p.entryFee;
+  labRow(trades,key.toUpperCase()+" · APERTA · "+euro(pnl),"Entrata "+euro(p.entryPrice)+" | ultima osservazione "+euro(mark)+" | SL "+euro(p.stop)+" | TP "+euro(p.target)+" | apertura "+labTime(p.openedAt));
+ }
+ for(const t of st.closedTrades.slice(-10).reverse())labRow(trades,t.symbol+" · CHIUSA · "+euro(t.pnl),t.reason+" | entrata "+euro(t.entryPrice)+" | uscita "+euro(t.exitPrice)+" | esecuzione "+labTime(t.closedAt));
+ if(!trades.childElementCount)labRow(trades,"Nessuna operazione LAB","Il motore non ha ancora registrato acquisti o chiusure.");
+ for(const e of d.events.slice(0,labExpanded?50:5)){
+  const x=e.detail||{},heading=labTime(e.observedAt)+" · "+e.symbol+" · "+(x.action||e.status);
+  const fields=[x.signal?"Segnale "+x.signal:"",x.error||"",x.candleEnd?"Candela chiusa "+labTime(x.candleEnd):"",x.observedAt?"Decisione "+labTime(x.observedAt):"",Number.isFinite(x.price)?"Prezzo osservato "+euro(x.price):"",x.ind?"RSI "+number(x.ind.rsi)+" | SMA20 "+number(x.ind.sma20,4)+" | SMA50 "+number(x.ind.sma50,4)+" | MACD diff "+number(x.ind.macd-x.ind.macdSignal,6):"",x.context?"1H "+x.context.h1+" / 4H "+x.context.h4:"",x.action==="STORICO_SOLO_ANALISI"?"Prima osservazione o storico arretrato: nessun ingresso.":"",x.action==="ATTESA"?"Nessun segnale BUY confermato.":"",x.action==="ALREADY_PROCESSED"?"Candela già elaborata: nessuna duplicazione.":"",x.trade?.reason||"",Number.isFinite(x.requests)?"Richieste "+x.requests+" | cache "+x.cacheHits:""].filter(Boolean);
+  labRow(events,heading,fields.join(" · "));
+ }
+ if(!events.childElementCount)labRow(events,"Nessun evento registrato","Non è ancora possibile confermare l'attività del server.");
+ $("lab-more").hidden=d.events.length<=5;$("lab-more").textContent=labExpanded?"Mostra ultimi 5 eventi":"Mostra fino a 50 eventi";
+}
+async function refreshLab(){
+ if(!$("lab-status")||labBusy)return;
+ if(!cloudConnected||!cloudToken){labData=null;renderLab();$("lab-message").textContent="Collega il portafoglio cloud con il token già in uso per consultare il LAB.";return;}
+ const token=cloudToken,generation=labGeneration;labBusy=true;$("lab-refresh").disabled=true;
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+ try{
+  const response=await fetch(API_BASE+"/lab/status",{method:"GET",cache:"no-store",headers:{Authorization:"Bearer "+token},signal:controller.signal});
+  if(!response.ok)throw Error("HTTP "+response.status);
+  const d=await response.json();if(!d.state||!Array.isArray(d.events)||!Array.isArray(d.counts))throw Error("Formato non valido");
+  if(generation!==labGeneration||token!==cloudToken||!cloudConnected)return;
+  labData=d;renderLab();
+ }catch(e){if(generation===labGeneration){$("lab-status").textContent="LETTURA NON RIUSCITA";$("lab-message").textContent="Ultima lettura non riuscita ("+(e.name==="AbortError"?"timeout":e.message)+"). I dati eventualmente visibili non sono aggiornati.";}}
+ finally{clearTimeout(timeout);labBusy=false;$("lab-refresh").disabled=false;}
+}
+$("lab-refresh")?.addEventListener("click",refreshLab);
+$("lab-more")?.addEventListener("click",()=>{labExpanded=!labExpanded;renderLab();});
+$("sync-disconnect")?.addEventListener("click",()=>{if(!cloudConnected){labGeneration++;labData=null;renderLab();$("lab-message").textContent="Cloud scollegato."; }});
+setInterval(refreshLab,30000);
+
 async function restoreCloudSession(){
   const saved=priorCloudSession;
   if(!saved?.token)return;
@@ -770,7 +820,7 @@ $("sync-recovery")?.addEventListener("click",async()=>{
     cloudStatus("Copia di recupero preparata. Non importarla automaticamente.");
   }catch(error){cloudStatus("Recupero non disponibile: "+error.message);}
 });
-$("sync-read")?.addEventListener("click",()=>cloudAction());
+$("sync-read")?.addEventListener("click",async()=>{await cloudAction();await refreshLab();});
 $("sync-initialize")?.addEventListener("click",()=>cloudAction(true));
 $("sync-disconnect")?.addEventListener("click",()=>{
   if(cloudBusy||cloudWriter||startQueued){cloudStatus("Ferma il motore e attendi la fine del salvataggio prima di disconnettere.");return;}
@@ -818,6 +868,6 @@ if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }
 (async()=>{
-  try{renderAssetLists();await loadPaperState();await restoreCloudSession();setInterval(loadMarket,30000);setInterval(loadCandles,300000);await loadMarket();await loadCandles();}
+  try{renderAssetLists();await loadPaperState();await restoreCloudSession();await refreshLab();setInterval(loadMarket,30000);setInterval(loadCandles,300000);await loadMarket();await loadCandles();}
   catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
 })();

@@ -7,7 +7,7 @@
   <meta name="description" content="TradingAI - dashboard di analisi e paper trading">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=25">
   <title>TradingAI</title>
 </head>
 <body>
@@ -17,12 +17,12 @@
   </header>
   <main>
     <section class="intro">
-      <div><p class="eyebrow">PANORAMICA</p><h1>Il mercato, sotto controllo.</h1><p class="muted">Analisi e simulazione. Nessun ordine reale viene inviato.</p></div>
+      <div><p class="eyebrow">PANORAMICA</p><h1>Portafoglio</h1><p class="muted">Analisi e simulazione. Nessun ordine reale viene inviato.</p></div>
       <div class="status-card"><span class="status-dot"></span><span id="connection-status">Dati di mercato non collegati</span></div>
     </section>
     <section class="panel">
       <div class="section-head"><div><p class="eyebrow">ACCESSO PRIVATO</p><h2>Connessione Cloudflare</h2></div><span class="tag">CLOUD</span></div>
-      <p class="muted">Collega il token per consultare e controllare il portafoglio principale Cloud LAB. Il motore Cloud LAB funziona su Cloudflare; tutti i dispositivi possono consultarlo e controllarlo. Il token resta nella pagina, oppure nella memoria temporanea della scheda se scegli Ricorda la sessione. Non usare questa opzione su dispositivi condivisi.</p>
+      <p class="muted">Collega il token per consultare il motore cloud. Ricorda la sessione solo su dispositivi privati.</p>
       <div class="field"><label for="sync-token">Token privato Cloudflare</label><input id="sync-token" type="password" autocomplete="off" spellcheck="false"></div>
       <label class="field"><input id="sync-remember" type="checkbox"> Ricorda la sessione in questa finestra (anche dopo ricarica)</label>
       <button id="sync-read" class="button secondary-button" type="button">Collega Cloud LAB</button>
@@ -38,15 +38,15 @@
       <p id="sync-status" class="small muted" aria-live="polite">Non collegato. Il motore richiede una sessione cloud.</p>
     </section>
     <section class="panel" id="cloud-lab">
-      <div class="section-head"><div><p class="eyebrow">MOTORE REMOTO · SOLO SIMULAZIONE</p><h2>Portafoglio principale — Cloud LAB</h2></div><span class="tag" id="lab-status">NON VERIFICATO</span></div>
+      <div class="section-head"><div><p class="eyebrow">MOTORE REMOTO · SOLO SIMULAZIONE</p><h2>Cloud LAB</h2></div><span class="tag" id="lab-status">NON VERIFICATO</span></div>
       <p class="muted" id="lab-message" aria-live="polite">Collega il portafoglio cloud con il token già in uso per consultare il LAB. Il motore opera sul server.</p>
       <button id="lab-control" class="button" type="button" disabled>Attendi stato server</button><p id="lab-control-message" class="small muted" aria-live="polite"></p>
       <button id="lab-refresh" class="button secondary-button" type="button">Aggiorna Cloud LAB</button>
       <details><summary>Parametri della strategia</summary><div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + momentum MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div><p class="small muted">Massimo 5 posizioni contemporanee. Controllo prezzi delle posizioni ogni minuto, compatibilmente con la disponibilità del feed. Parametri sperimentali.</p></details>
       <div id="lab-metrics" class="strategy-grid"></div>
       <h3>Posizioni attive e operazioni Cloud LAB</h3><div id="lab-trades" class="trades-list"></div>
-      <h3>Decisioni e log del server</h3><div id="lab-events" class="journal-list"></div>
-      <button id="lab-more" class="button secondary-button" type="button" hidden>Mostra ultimi 50 eventi</button>
+      <details class="optional-details"><summary>Decisioni e log del server</summary><div id="lab-events" class="journal-list"></div>
+      <button id="lab-more" class="button secondary-button" type="button" hidden>Mostra ultimi 50 eventi</button></details>
       <p class="small muted">Archivio LAB separato dal portafoglio originale. Prezzi dell'ultima osservazione, non quotazioni in tempo reale. Nessun ordine reale.</p>
     </section>
     <section class="panel market-panel">
@@ -54,12 +54,12 @@
       <div class="notice"><strong id="market-status">Connessione al mercato in corso…</strong><p id="market-updated">Prezzi Revolut X raccolti dal server ogni minuto; nessuna richiesta diretta dal dispositivo. A motore fermo i dati possono diventare obsoleti.</p></div>
       <div id="watchlist-rows"></div>
     </section>
-    <section class="panel analysis-panel">
+    <details class="panel analysis-panel" id="analysis-details"><summary>Mostra grafici e analisi tecnica</summary>
       <div class="section-head"><div><p class="eyebrow">INTELLIGENZA DI MERCATO</p><h2>Analisi tecnica</h2></div><span class="tag">TIMEFRAME 15M</span></div>
       <p class="muted analysis-intro">Analisi su 15 minuti per gli ingressi, 1 ora e 4 ore per il trend generale. Grafici con prezzo, SMA 20 e SMA 50; livelli di supporto e resistenza calcolati sulle ultime 50 candele.</p>
       <div class="analysis-grid" id="analysis-grid"></div>
       <p id="analysis-status" class="small muted" aria-live="polite">In attesa dello storico prezzi.</p>
-    </section>
+    </details>
     <details class="panel"><summary>Archivio originale — storico, motore fermo</summary><p class="muted">Dati della simulazione precedente. Le posizioni storiche non sono monitorate dal motore attivo e non appartengono al Cloud LAB.</p>
     <section class="grid metrics">
       <article class="panel metric"><span>Saldo archivio precedente</span><strong id="balance">€ 10.000,00</strong><small>Capitale virtuale iniziale</small></article>
@@ -92,7 +92,7 @@
     </details>
     <p class="disclaimer">TradingAI è in fase iniziale. I dati e le simulazioni non costituiscono consulenza finanziaria. Il paper trading non garantisce risultati futuri. Modalità reale disabilitata.</p>
   </main>
-  <footer>TradingAI <span>Versione 24 · motore cloud in collaudo</span></footer>
-  <script src="./app.js?v=24" defer></script>
+  <footer>TradingAI <span>Versione 25 · motore cloud in collaudo</span></footer>
+  <script src="./app.js?v=25" defer></script>
 </body>
 </html>

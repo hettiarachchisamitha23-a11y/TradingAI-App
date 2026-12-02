@@ -272,13 +272,14 @@ async function loadMarket(){
     if(!response.ok)throw new Error("HTTP "+response.status);
     payload=await response.json();}finally{clearTimeout(timeout);}
     if(!Array.isArray(payload.data))throw new Error("Formato dati non valido");
+    const age=Date.now()-Number(payload.metadata?.timestamp);if(!Number.isFinite(age)||age>180000||age< -5000)throw new Error("Cache prezzi non aggiornata");
     let count=0;
     tickerPairs=new Set();
     for(const ticker of payload.data){
-      const pair=PAIRS.find(p=>p.symbol===ticker.symbol);if(!pair||!ticker.last_price)continue;
+      const pair=PAIRS.find(p=>p.symbol===ticker.symbol||p.api===ticker.symbol);if(!pair||!Number.isFinite(Number(ticker.last_price))||Number(ticker.last_price)<=0)continue;
       const price=Number(ticker.last_price);marketPrices[pair.key]=price;
       $("price-"+pair.key).textContent=euro(price);
-      const change=Number(ticker.price_change_24h),previous=price-change;
+      const change=ticker.price_change_24h==null?NaN:Number(ticker.price_change_24h),previous=price-change;
       const percent=previous>0?change/previous*100:NaN;
       $("change-"+pair.key).textContent=Number.isFinite(percent)?(percent>=0?"+":"")+number(percent,2)+"% 24h":"Prezzo aggiornato";
       tickerPairs.add(pair.key);
@@ -287,11 +288,12 @@ async function loadMarket(){
     if(count===0)throw new Error("Nessun ticker disponibile");
     const time=payload.metadata?.timestamp?new Date(payload.metadata.timestamp):new Date();
     $("market-updated").textContent="Ultimo aggiornamento: "+time.toLocaleTimeString("it-IT");
-    $("market-status").textContent="Ticker live disponibili: "+count+"/"+PAIRS.length+". Le altre coppie useranno i prezzi dell ultima candela chiusa.";
-    $("connection-status").textContent="Backend online · "+count+"/"+PAIRS.length+" ticker live";
+    $("market-status").textContent="Prezzi dalla cache cloud: "+count+"/"+PAIRS.length+". Le altre coppie useranno i prezzi dell ultima candela chiusa.";
+    $("connection-status").textContent="Backend online · "+count+"/"+PAIRS.length+" prezzi cloud";
     renderPaper();
   }catch(error){
-    $("market-status").textContent="Ticker live non disponibili: useremo i prezzi delle ultime candele ricevute.";
+    tickerPairs.clear();
+    $("market-status").textContent="Prezzi cloud non aggiornati: useremo i prezzi delle ultime candele ricevute.";
     $("connection-status").textContent="Backend online · Feed ticker in ripristino";
     $("market-updated").textContent="Aggiornamento prezzi tramite candele 15m; nuovo tentativo ticker automatico.";
     console.warn("TradingAI: feed ticker non disponibile, continuo con le candele.",error);
@@ -403,32 +405,27 @@ async function processClosedCandle(pair,candle,ind,signal){
       "Nessuna azione è preferibile a un ingresso senza conferme; verificare se i filtri sono troppo restrittivi solo su un campione di dati.");
   }
 }
+let sharedHistory=new Map();
+async function refreshSharedHistory(){
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+  try{const response=await fetch(API_BASE+"/market/history",{cache:"no-store",signal:controller.signal});
+    if(!response.ok)throw Error("HTTP "+response.status);
+    const payload=await response.json();if(!Array.isArray(payload.frames))throw Error("Formato cache non valido");
+    const next=new Map();for(const f of payload.frames){if(Array.isArray(f.data)&&Number.isFinite(f.boundary))next.set(f.symbol+":"+f.interval,f);}
+    sharedHistory=next;
+  }finally{clearTimeout(timeout);}
+}
 async function requestCandles(pair,interval){
-  let lastError=null;
-  for(let attempt=0;attempt<2;attempt++){
-    try{
-      const controller=new AbortController();
-      const timeout=setTimeout(()=>controller.abort(),10000);
-      let payload;
-      try{
-        const response=await fetch(API_BASE+"/candles?symbol="+pair.api+"&interval="+interval,{cache:"no-store",signal:controller.signal});
-        if(!response.ok)throw new Error("HTTP "+response.status);
-        payload=await response.json();
-      }finally{clearTimeout(timeout);}
-      if(!Array.isArray(payload.data))throw new Error("Formato storico non valido");
-      return payload.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
-    }catch(error){
-      lastError=error;
-      if(attempt===0)await new Promise(resolve=>setTimeout(resolve,900));
-    }
-  }
-  throw lastError||new Error("Richiesta non riuscita");
+ const f=sharedHistory.get(pair.api+":"+interval);if(!f)throw Error("Storico cloud assente");
+ const age=Date.now()-f.boundary;if(age<0||age>(interval*60000+900000))throw Error("Storico cloud non aggiornato");
+ return f.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
 }
 async function loadCandles(){
   if(loadingCandles||cloudBusy)return;loadingCandles=true;renderPaper();
   const errors=[];
   let valid=0,contextReady=0,processedCandles=0;
   try{
+    await refreshSharedHistory();
     for(let i=0;i<PAIRS.length;i++){
       if(cloudStopRequested||startQueued)break;
       if(cloudWriter)await saveCloudState();
@@ -501,7 +498,7 @@ async function loadCandles(){
       if(i<PAIRS.length-1)await new Promise(resolve=>setTimeout(resolve,500));
     }
 
-    const engine=paperState.enabled?"Motore attivo":"Motore fermo: i segnali sono analizzati ma non vengono registrate operazioni";
+    const engine="Grafici da cache cloud; operazioni gestite dal Cloud LAB";
     if(valid===PAIRS.length&&errors.length===0&&contextReady>=PAIRS.length*2){
       $("analysis-status").textContent="Analisi aggiornata: "+engine+". Ingressi 15m, contesto 1H/4H disponibile.";
     }else if(valid>0){
@@ -882,6 +879,6 @@ if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }
 (async()=>{
-  try{renderAssetLists();await loadPaperState();await restoreCloudSession();await refreshLab();setInterval(loadMarket,30000);setInterval(loadCandles,300000);await loadMarket();await loadCandles();}
+  try{renderAssetLists();await loadPaperState();await restoreCloudSession();await refreshLab();setInterval(loadMarket,60000);setInterval(loadCandles,300000);await loadMarket();await loadCandles();}
   catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
 })();

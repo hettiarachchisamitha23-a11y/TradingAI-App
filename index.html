@@ -7,7 +7,7 @@
   <meta name="description" content="TradingAI - dashboard di analisi e paper trading">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=26">
+  <link rel="stylesheet" href="./style.css?v=27">
   <title>TradingAI</title>
 </head>
 <body>
@@ -22,9 +22,9 @@
     </section>
     <section class="panel">
       <div class="section-head"><div><p class="eyebrow">ACCESSO PRIVATO</p><h2>Connessione Cloudflare</h2></div><span class="tag">CLOUD</span></div>
-      <p class="muted">Collega il token per consultare il motore cloud. Ricorda la sessione solo su dispositivi privati.</p>
+      <p class="muted">Collega il token per consultare il motore cloud. Se scegli di ricordarlo, il token viene salvato nel browser per 7 giorni, anche dopo la chiusura dell’app. Usa questa opzione solo su un dispositivo privato. Disconnetti per rimuoverlo.</p>
       <div class="field"><label for="sync-token">Token privato Cloudflare</label><input id="sync-token" type="password" autocomplete="off" spellcheck="false"></div>
-      <label class="field"><input id="sync-remember" type="checkbox"> Ricorda la sessione in questa finestra (anche dopo ricarica)</label>
+      <label class="field"><input id="sync-remember" type="checkbox"> Ricorda su questo dispositivo per 7 giorni</label>
       <button id="sync-read" class="button secondary-button" type="button">Collega Cloud LAB</button>
       <details><summary>Strumenti archivio originale (inattivo)</summary>
       <button id="sync-initialize" class="button secondary-button" type="button">Trasferisci archivio locale (solo prima volta)</button>
@@ -35,7 +35,7 @@
       <h3>Riepilogo archivio originale — non operativo</h3>
       <div id="sync-portfolio" class="trades-list"></div></details>
       <button id="sync-disconnect" class="button secondary-button" type="button">Disconnetti</button>
-      <p id="sync-status" class="small muted" aria-live="polite">Non collegato. Il motore richiede una sessione cloud.</p>
+      <p id="sync-status" class="small muted" aria-live="polite">Non collegato. Collega l’app per consultare e controllare il motore cloud.</p>
     </section>
     <section class="panel" id="cloud-lab">
       <div class="section-head"><div><p class="eyebrow">MOTORE REMOTO · SOLO SIMULAZIONE</p><h2>Cloud LAB</h2></div><span class="tag" id="lab-status">NON VERIFICATO</span></div>
@@ -92,7 +92,7 @@
     </details>
     <p class="disclaimer">TradingAI è in fase iniziale. I dati e le simulazioni non costituiscono consulenza finanziaria. Il paper trading non garantisce risultati futuri. Modalità reale disabilitata.</p>
   </main>
-  <footer>TradingAI <span>Versione 26 · motore cloud in collaudo</span></footer>
-  <script src="./app.js?v=26" defer></script>
+  <footer>TradingAI <span>Versione 27 · motore cloud in collaudo</span></footer>
+  <script src="./app.js?v=27" defer></script>
 </body>
 </html>

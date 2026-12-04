@@ -758,7 +758,7 @@ function labRow(host,heading,detail,pnl){const row=document.createElement("div")
 const LAB_REASONS={SEGNALE_NON_CONFERMATO:"Condizioni BUY non sufficienti",CANDELA_GIA_ELABORATA:"Candela già elaborata",NESSUNA_CONDIZIONE_USCITA:"Nessuna condizione di uscita",PRIMA_OSSERVAZIONE:"Prima osservazione: solo analisi",CANDELE_SALTATE:"Candele arretrate: nessun ingresso retroattivo",CANDELA_TROPPO_VECCHIA:"Candela troppo vecchia",BUY_CONFERMATO:"Condizioni BUY confermate",LIMITE_5_POSIZIONI:"Limite di 5 posizioni raggiunto",PREZZI_PORTAFOGLIO_NON_AGGIORNATI:"Prezzi del portafoglio non aggiornati",CAPITALE_INSUFFICIENTE:"Liquidità insufficiente",SELL_SENZA_POSIZIONE:"Segnale SELL senza posizione da chiudere",CHIUSURA_NEL_CICLO:"Posizione chiusa in questo ciclo: niente riacquisto"};
 const LAB_CONDITIONS={priceAboveSma20:"Prezzo > SMA20",sma20AboveSma50:"SMA20 > SMA50",macdAboveSignal:"MACD > segnale",rsiInRange:"RSI 45–72",h1Bull:"Trend 1H rialzista",h4Bull:"Trend 4H rialzista"};
 function labDecisionExplanation(x){
- const fields=[];if(x.reason)fields.push(LAB_REASONS[x.reason]||x.reason);
+ const fields=[];if(x.reason)fields.push(LAB_REASONS[x.reason]||x.reason); if(x.strength)fields.push("Forza 7 giorni: "+Object.entries(x.strength).map(([k,v])=>k+" "+number(v*100,2)+"%").join(" · "));if(Array.isArray(x.actions))for(const a of x.actions)fields.push(a.tranche+" "+a.action+" "+(a.symbol||"")+" "+a.reason);
  if(x.trace?.buy){const t=x.trace;fields.push("BUY "+t.buyScore+"/6 (minimo "+t.requiredScore+", prezzo e MACD obbligatori)");fields.push(Object.entries(LAB_CONDITIONS).map(([k,label])=>(t.buy[k]?"✓ ":"✗ ")+label).join(" · "));fields.push("SELL "+t.sellScore+"/6");}
  if(x.constraints){const c=x.constraints;fields.push("Posizioni "+c.openPositions+"/"+c.maxPositions+" · liquidità "+euro(c.cash)+" · importo previsto "+euro(c.notional)+" · fee "+euro(c.fee)+" · prezzi "+(c.marksFresh?"aggiornati":"non aggiornati"));}
  if(Array.isArray(x.riskEvents))for(const t of x.riskEvents)fields.push(t.symbol+" · "+t.reason+" · "+euro(t.pnl));
@@ -766,24 +766,24 @@ function labDecisionExplanation(x){
  return fields;
 }
 function renderLab(){
- const control=$("lab-control");if(control){control.disabled=labBusy||labControlBusy||!labFresh||!cloudConnected||!labData;control.textContent=!labFresh||!labData?"Aggiorna stato server":labData.state.enabled?"Ferma Cloud LAB":"Avvia Cloud LAB";}
+ const control=$("lab-control");if(control){control.disabled=labBusy||labControlBusy||!labFresh||!cloudConnected||!labData;control.textContent=!labFresh||!labData?"Aggiorna stato server":labData.state.enabled?"Ferma TITAN V18":"Avvia TITAN V18";}
  const status=$("lab-status"),msg=$("lab-message"),metrics=$("lab-metrics"),trades=$("lab-trades"),events=$("lab-events");
  if(!status||!msg||!metrics||!trades||!events)return;
  metrics.replaceChildren();trades.replaceChildren();events.replaceChildren();
  if(!labData||!cloudConnected){$("lab-audit")?.replaceChildren();status.textContent="NON VERIFICATO";$("lab-more").hidden=true;return;}
  const d=labData,st=d.state,latest=d.events[0],age=latest?Math.max(0,Date.now()-latest.observedAt):Infinity;
  status.textContent=!st.enabled?"DISABILITATO":age>180000?"ULTIMO CICLO NON RECENTE":latest.status==="OK"?"ATTIVO · ULTIMO CICLO OK":"ATTIVO · "+latest.status;
- msg.textContent="Ultimo aggiornamento: "+labTime(latest?.observedAt)+".";
+ msg.textContent=(st.strategy||"Cloud LAB")+" · Ultimo aggiornamento: "+labTime(latest?.observedAt)+".";
  const equity=st.cash+Object.entries(st.positions).reduce((sum,[key,p])=>sum+p.quantity*(st.marks[key]||p.entryPrice),0);
  const total=d.counts.reduce((sum,c)=>sum+Number(c.n),0),ok=d.counts.find(c=>c.status==="OK")?.n||0;
- for(const [name,value] of [["Capitale stimato LAB",euro(equity)],["Risultato stimato",euro(equity-st.startingBalance)],["Liquidità",euro(st.cash)],["Posizioni aperte",Object.keys(st.positions).length+" / 5"],["Risultato realizzato LAB",euro(st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0))],["Operazioni chiuse",String(st.closedTrades.length)],["Cicli riusciti / totali",ok+" / "+total],["Storici in cache",d.cacheCount+" / 30"]]){
+ for(const [name,value] of [["Capitale stimato LAB",euro(equity)],["Risultato stimato",euro(equity-st.startingBalance)],["Liquidità",euro(st.cash)],["Posizioni aperte",Object.keys(st.positions).length+" / "+(st.tranches?.length||5)],["Risultato realizzato LAB",euro(st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0))],["Operazioni chiuse",String(st.closedTrades.length)],["Cicli riusciti / totali",ok+" / "+total],["Storici in cache",d.cacheCount+" / "+(st.strategy==="TITAN V18"?3:30)]]){
   const item=document.createElement("div"),label=document.createElement("span"),v=document.createElement("b");label.textContent=name;v.textContent=value;item.append(label,v);metrics.append(item);
  }
  for(const [key,p] of Object.entries(st.positions)){
   const mark=st.marks[key]||p.entryPrice,pnl=(mark-p.entryPrice)*p.quantity-p.entryFee;
-  labRow(trades,key.toUpperCase()+" · APERTA","Entrata "+number(p.entryPrice,6)+" € | prezzo "+number(mark,6)+" € | SL "+number(p.stop,6)+" € | TP "+number(p.target,6)+" € | apertura "+labTime(p.openedAt),pnl);
+  labRow(trades,(p.symbol||key.toUpperCase())+(p.tranche?" · "+p.tranche:"")+" · APERTA","Entrata "+number(p.entryPrice,6)+" € | prezzo "+number(mark,6)+" € | SL "+number(p.stop,6)+" €"+(Number.isFinite(p.target)?" | TP "+number(p.target,6)+" €":" | Uscita a rotazione/guardia BTC")+" | apertura "+labTime(p.openedAt),pnl);
  }
- for(const t of st.closedTrades.slice(-10).reverse())labRow(trades,t.symbol+" · CHIUSA",t.reason+" | entrata "+number(t.entryPrice,6)+" € | uscita "+number(t.exitPrice,6)+" € | esecuzione "+labTime(t.closedAt),Number(t.pnl));
+ for(const t of st.closedTrades.slice(-10).reverse())labRow(trades,t.symbol+(t.tranche?" · "+t.tranche:"")+" · CHIUSA",t.reason+" | entrata "+number(t.entryPrice,6)+" € | uscita "+number(t.exitPrice,6)+" € | esecuzione "+labTime(t.closedAt),Number(t.pnl));
  if(!trades.childElementCount)labRow(trades,"Nessuna operazione LAB","Il motore non ha ancora registrato acquisti o chiusure.");
  for(const e of d.events.slice(0,labExpanded?50:5)){
   const x=e.detail||{},heading=labTime(e.observedAt)+" · "+e.symbol+" · "+(x.action||e.status);
@@ -905,3 +905,23 @@ if("serviceWorker"in navigator&&location.protocol!=="file:"){
   try{renderAssetLists();await loadPaperState();await restoreCloudSession();await refreshLab();setInterval(loadMarket,60000);setInterval(loadCandles,300000);$("analysis-details")?.addEventListener("toggle",()=>{if($("analysis-details").open)void loadCandles();});await loadMarket();if($("analysis-details")?.open)await loadCandles();}
   catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
 })();
+
+async function loadBot1Archive(){
+ const host=$("bot1-archive-data"),btn=$("bot1-archive-load");
+ if(!host||!btn)return;
+ host.replaceChildren();
+ if(!cloudConnected||!cloudToken){labRow(host,"Archivio Bot 1","Collega il cloud con il tuo token per leggere lo storico.");return;}
+ const token=cloudToken;btn.disabled=true;
+ try{
+  const res=await fetch(API_BASE+"/lab/archive",{cache:"no-store",headers:{Authorization:"Bearer "+token}});
+  if(!res.ok)throw Error("HTTP "+res.status);
+  const a=await res.json();if(!cloudConnected||token!==cloudToken)return;
+  if(!a.state||a.name!=="Bot 1")throw Error("Archivio non valido");
+  const st=a.state,realized=st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0);
+  labRow(host,"Bot 1 · ARCHIVIATO","Capitale "+euro(st.cash)+" · "+st.closedTrades.length+" operazioni chiuse · "+a.eventCount+" eventi conservati · motore fermo",realized);
+  for(const t of st.closedTrades.slice().reverse())labRow(host,t.symbol+" · CHIUSA",t.reason+" | entrata "+number(t.entryPrice,6)+" € | uscita "+number(t.exitPrice,6)+" € | "+labTime(t.closedAt),Number(t.pnl));
+ }catch(e){if(token===cloudToken&&cloudConnected)labRow(host,"Archivio non disponibile",String(e.message));}
+ finally{btn.disabled=false;}
+}
+$("bot1-archive-load")?.addEventListener("click",loadBot1Archive);
+$("sync-disconnect")?.addEventListener("click",()=>{$("bot1-archive-data")?.replaceChildren();});

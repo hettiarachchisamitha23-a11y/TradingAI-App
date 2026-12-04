@@ -7,7 +7,7 @@
   <meta name="description" content="TradingAI - dashboard di analisi e paper trading">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=27">
+  <link rel="stylesheet" href="./style.css?v=28">
   <title>TradingAI</title>
 </head>
 <body>
@@ -38,13 +38,13 @@
       <p id="sync-status" class="small muted" aria-live="polite">Non collegato. Collega l’app per consultare e controllare il motore cloud.</p>
     </section>
     <section class="panel" id="cloud-lab">
-      <div class="section-head"><div><p class="eyebrow">MOTORE REMOTO · SOLO SIMULAZIONE</p><h2>Cloud LAB</h2></div><span class="tag" id="lab-status">NON VERIFICATO</span></div>
+      <div class="section-head"><div><p class="eyebrow">MOTORE REMOTO · SOLO SIMULAZIONE</p><h2>TITAN V18</h2></div><span class="tag" id="lab-status">NON VERIFICATO</span></div>
       <p class="muted" id="lab-message" aria-live="polite">Collega il portafoglio cloud con il token già in uso per consultare il LAB. Il motore opera sul server.</p>
       <button id="lab-control" class="button" type="button" disabled>Attendi stato server</button><p id="lab-control-message" class="small muted" aria-live="polite"></p>
-      <button id="lab-refresh" class="button secondary-button" type="button">Aggiorna Cloud LAB</button>
+      <button id="lab-refresh" class="button secondary-button" type="button">Aggiorna TITAN V18</button>
       <details><summary>Parametri della strategia</summary><div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + momentum MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div><p class="small muted">Massimo 5 posizioni contemporanee. Controllo prezzi delle posizioni ogni minuto, compatibilmente con la disponibilità del feed. Parametri sperimentali.</p></details>
       <div id="lab-metrics" class="strategy-grid"></div>
-      <h3>Posizioni attive e operazioni Cloud LAB</h3><div id="lab-trades" class="trades-list"></div>
+      <h3>Posizioni attive e operazioni TITAN V18</h3><div id="lab-trades" class="trades-list"></div>
       <details class="optional-details"><summary>Decisioni e log del server</summary><div id="lab-events" class="journal-list"></div>
       <button id="lab-more" class="button secondary-button" type="button" hidden>Mostra ultimi 50 eventi</button><details><summary>Registro tecnico avvii, arresti ed errori</summary><div id="lab-audit" class="journal-list"></div></details></details>
       <p class="small muted">Archivio LAB separato dal portafoglio originale. Prezzi dell'ultima osservazione, non quotazioni in tempo reale. Nessun ordine reale.</p>
@@ -60,7 +60,7 @@
       <div class="analysis-grid" id="analysis-grid"></div>
       <p id="analysis-status" class="small muted" aria-live="polite">In attesa dello storico prezzi.</p>
     </details>
-    <details class="panel"><summary>Archivio originale — storico, motore fermo</summary><p class="muted">Dati della simulazione precedente. Le posizioni storiche non sono monitorate dal motore attivo e non appartengono al Cloud LAB.</p>
+    <details class="panel"><summary>Bot 1 — backup Cloud LAB precedente</summary><p class="muted">Archivio privato e separato dal capitale di TITAN V18. Nessuna nuova operazione.</p><button id="bot1-archive-load" class="button secondary-button" type="button">Carica storico Bot 1</button><div id="bot1-archive-data" class="trades-list"></div></details><details class="panel"><summary>Archivio originale — storico, motore fermo</summary><p class="muted">Dati della simulazione precedente. Le posizioni storiche non sono monitorate dal motore attivo e non appartengono al Cloud LAB.</p>
     <section class="grid metrics">
       <article class="panel metric"><span>Saldo archivio precedente</span><strong id="balance">€ 10.000,00</strong><small>Capitale virtuale iniziale</small></article>
       <article class="panel metric"><span>Risultato archivio precedente</span><strong id="pnl">€ 0,00</strong><small>Profitto / perdita simulata</small></article>
@@ -93,6 +93,6 @@
     <p class="disclaimer">TradingAI è in fase iniziale. I dati e le simulazioni non costituiscono consulenza finanziaria. Il paper trading non garantisce risultati futuri. Modalità reale disabilitata.</p>
   </main>
   <footer>TradingAI <span>Versione 27 · motore cloud in collaudo</span></footer>
-  <script src="./app.js?v=27" defer></script>
+  <script src="./app.js?v=28" defer></script>
 </body>
 </html>

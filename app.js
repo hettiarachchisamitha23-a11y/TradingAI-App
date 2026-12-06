@@ -925,3 +925,29 @@ async function loadBot1Archive(){
 }
 $("bot1-archive-load")?.addEventListener("click",loadBot1Archive);
 $("sync-disconnect")?.addEventListener("click",()=>{$("bot1-archive-data")?.replaceChildren();});
+
+let titan24Busy=false;
+async function refreshTitan24(){
+ const host=$("titan24-data"),btn=$("titan24-refresh");
+ if(!host||!btn||titan24Busy)return;
+ if(!cloudConnected||!cloudToken){host.replaceChildren();labRow(host,"TITAN V24","Collega il cloud con il tuo token per vedere il portafoglio paper.");return;}
+ const token=cloudToken;titan24Busy=true;btn.disabled=true;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+ try{
+  const res=await fetch(API_BASE+"/lab/v24/status",{method:"GET",cache:"no-store",headers:{Authorization:"Bearer "+token},signal:controller.signal});
+  if(!res.ok)throw Error("HTTP "+res.status);
+  const a=await res.json();if(!cloudConnected||token!==cloudToken)return;
+  const st=a.state;if(st?.strategy!=="TITAN V24"||st.liveTrading!==false)throw Error("Stato paper non valido");
+  const latest=a.events?.[0],fresh=Date.now()-Number(st.lastObservedAt||0)<180000;
+  host.replaceChildren();
+  labRow(host,"V24 · "+(!st.enabled?"FERMO":st.halted?"BLOCCO RISCHIO":fresh?"DATI RECENTI":"IN ATTESA DI QUOTAZIONI"),"Capitale stimato "+euro(st.equity)+" | Liquidità disponibile "+euro(st.cash)+" | Risultato realizzato "+euro(st.realized)+" | Operazioni chiuse "+st.closedTrades.length+" | Ultima quotazione "+labTime(st.lastObservedAt),st.equity-st.startingBalance);
+  for(const tr of st.tranches){const p=tr.pos;labRow(host,tr.id+" · "+(p?(p.dir===1?"LONG":"SHORT")+" "+p.symbol:"WAIT"),"Saldo virtuale "+euro(tr.balance)+(p?" | Entrata "+number(p.entry,6)+" | Stop "+number(p.stop,6)+" | Collaterale "+euro(p.collateral):""));}
+  if(latest)labRow(host,"Ultimo ciclo · "+latest.status,labTime(latest.observed_at)+" | "+(latest.detail?.reason||""));
+  for(const t of st.closedTrades.slice(-10).reverse())labRow(host,t.symbol+" · "+t.side+" · "+t.tranche,t.reason+" | "+labTime(t.closedAt)+" | costo mantenimento "+euro(t.borrowCost),Number(t.pnl));
+ }catch(e){if(token===cloudToken&&cloudConnected){host.replaceChildren();labRow(host,"V24 non verificato",String(e.message));}}
+ finally{clearTimeout(timer);btn.disabled=false;titan24Busy=false;}
+}
+$("titan24-refresh")?.addEventListener("click",refreshTitan24);
+$("titan24-panel")?.addEventListener("toggle",()=>{if($("titan24-panel").open)void refreshTitan24();});
+$("sync-disconnect")?.addEventListener("click",()=>{$("titan24-data")?.replaceChildren();});
+setInterval(()=>{if($("titan24-panel")?.open)void refreshTitan24();},30000);

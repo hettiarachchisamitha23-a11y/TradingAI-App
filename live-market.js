@@ -54,6 +54,7 @@
      if(sorted.length>6000)for(const r of sorted.slice(0,-6000))trades.delete(r.id);
      if(!sorted.length){el('status').textContent=(mode||'Connessione')+' · attesa scambi';return;}
      const last=sorted.at(-1),now=Date.now(),age=Math.max(0,Math.floor((now-last.time)/1000));
+     window.dispatchEvent(new CustomEvent('market-trade',{detail:{pair,time:last.time,value:last.value}}));
      el('price').textContent=price(last.value)+' €';el('status').textContent='Kraken · '+mode+' · ultimo scambio '+clock.format(last.time)+' ('+age+' s fa)';
      const tail=sorted.slice(-8).reverse();el('tape').textContent=tail.map(t=>clock.format(t.time)+'  '+price(t.value)+' €').join('   ·   ');
      // Resample at one second, carrying the last observed trade through quiet seconds.

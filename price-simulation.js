@@ -1,7 +1,7 @@
 'use strict';
 // Four-hour log returns, stochastic log variance and systematic particle resampling.
 function simulate({closes,horizon,direction,stop,target,seed}){
-  const count=1500;
+  const count=5000;
   if(closes.length<61||closes.some(x=>!Number.isFinite(x)||x<=0))throw Error('Servono almeno 61 chiusure consecutive valide.');
   if(![6,12,24,42].includes(horizon)||![1,-1].includes(direction)||![stop,target].every(x=>Number.isFinite(x)&&x>=.005&&x<=.5))throw Error('Parametri non validi.');
   let state=seed>>>0;

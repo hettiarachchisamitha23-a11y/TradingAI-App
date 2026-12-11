@@ -26,6 +26,13 @@
       <canvas hidden id="equity-chart" style="width:100%;height:220px" role="img" aria-label="Andamento in euro di V18, V24 e benchmark Bitcoin"></canvas>
       <p id="equity-values" class="small"></p>
     </section>
+    <section class="panel" id="registro-decisioni">
+      <div class="section-head"><h2>Registro delle decisioni</h2></div>
+      <p class="small muted" id="decision-status" aria-live="polite">Collega Cloud LAB per consultare le decisioni.</p>
+      <div id="decision-latest"></div>
+      <details><summary>Storico di aperture, chiusure ed errori</summary><ol id="decision-history"></ol></details>
+    </section>
+
     <section class="panel">
       <div class="section-head"><div><p class="eyebrow">ACCESSO PRIVATO</p><h2>Connessione Cloudflare</h2></div><span class="tag">CLOUD</span></div>
       <p class="muted">Collega il token per consultare il motore cloud. Se scegli di ricordarlo, il token viene salvato nel browser per 7 giorni, anche dopo la chiusura dell’app. Usa questa opzione solo su un dispositivo privato. Disconnetti per rimuoverlo.</p>
@@ -143,6 +150,53 @@ document.addEventListener('DOMContentLoaded', () => {
     finally{pending=false;}
   }
   window.addEventListener('resize',draw);refresh();setInterval(refresh,2000);
+});
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const latest = document.getElementById('decision-latest');
+  const history = document.getElementById('decision-history');
+  const status = document.getElementById('decision-status');
+  const labels = {
+    ATTESA_PROSSIMA_ROTAZIONE:'Attesa della prossima rotazione', WAIT_NEXT_ROTATION:'Attesa della prossima rotazione',
+    OPEN:'Apertura', CLOSE:'Chiusura', ACQUISTO:'Acquisto', CHIUSURA:'Chiusura', ATTESA:'Attesa',
+    STOP_LOSS:'Stop loss', BTC_RISK_OFF:'Filtro di rischio BTC attivo', FEED_HTTP_429:'Limite di richieste del feed raggiunto',
+    FEED_COOLDOWN:'Pausa del feed dopo un errore', ERROR:'Errore', COOLDOWN:'Pausa'
+  };
+  const date = new Intl.DateTimeFormat('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Europe/Rome'});
+  const label = value => labels[value] || value;
+  function describe(event) {
+    if(event.error) return [label(event.status),label(event.error)].filter(Boolean).join(' · ');
+    if(event.actions.length) return event.actions.map(action=>
+      [label(action.action),action.side,action.symbol,action.tranche,label(action.reason||event.reason)].filter(Boolean).join(' · ')
+    ).join(' / ');
+    const action = event.action || (event.reason==='WAIT_NEXT_ROTATION'?'ATTESA':event.status);
+    return [label(action),label(event.reason)].filter(Boolean).join(' · ');
+  }
+  function row(event,tag) {
+    const item=document.createElement(tag), heading=document.createElement('strong');
+    heading.textContent=event.bot+' · '+date.format(event.at);
+    item.append(heading,document.createElement('br'),document.createTextNode(describe(event)));return item;
+  }
+  let session='',due=0,busy=false;
+  async function refresh(){
+    const token=cloudConnected?cloudToken:'';
+    if(session!==token){session=token;due=0;latest.replaceChildren();history.replaceChildren();status.textContent=token?'Caricamento…':'Collega Cloud LAB per consultare le decisioni.';}
+    if(!token||busy||Date.now()<due||document.hidden)return;
+    busy=true;due=Date.now()+60000;
+    try{
+      const response=await fetch(API_BASE+'/analytics/decisions',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(12000)});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const data=await response.json();
+      if(!cloudConnected||cloudToken!==token)return;
+      latest.replaceChildren(...data.latest.map(e=>row(e,'p')));
+      history.replaceChildren(...data.history.map(e=>row(e,'li')));
+      if(!data.history.length){const empty=document.createElement('li');empty.textContent='Nessun evento nello storico.';history.append(empty);}
+      status.textContent='Ultima decisione per motore · ora italiana';
+    }catch(error){if(cloudConnected&&cloudToken===token)status.textContent='Aggiornamento in attesa ('+error.message+').';}
+    finally{busy=false;}
+  }
+  refresh();setInterval(refresh,2000);
 });
 </script>
 </body>

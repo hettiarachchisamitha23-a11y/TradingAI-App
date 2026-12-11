@@ -5,6 +5,40 @@
   const fullDate = new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Rome'});
   const euros = new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR',maximumFractionDigits:4});
   let chart, series = [], version = 0, selectedEvents = new Map(), library, session;
+  let simulationWorker=null, scenarioLines=[], candles=[];
+  function clearSimulation(){
+    simulationWorker?.terminate();simulationWorker=null;
+    if(chart)for(const line of scenarioLines)chart.removeSeries(line);
+    scenarioLines=[];byId('sim-result').textContent='';
+  }
+  function simulatePrice(){
+    clearSimulation();
+    if(!chart||!candles.length)return;
+    const horizon=Number(byId('sim-horizon').value),direction=Number(byId('sim-direction').value);
+    const stop=byId('sim-stop').valueAsNumber/100,target=byId('sim-target').valueAsNumber/100;
+    const last=candles.at(-1),box=byId('sim-result');
+    const worker=new Worker('./price-simulation.js?v=1');simulationWorker=worker;
+    box.textContent='Calcolo di 1.500 percorsi…';
+    worker.onerror=()=>{box.textContent='Simulazione non disponibile. Riprova.';worker.terminate();};
+    worker.onmessage=({data})=>{
+      if(simulationWorker!==worker)return;
+      worker.terminate();simulationWorker=null;
+      if(data.error){box.textContent=data.error;return;}
+      for(const [i,title] of ['P5','P25','Mediana','P75','P95'].entries()){
+        const line=chart.addLineSeries({title,color:i===2?'#f3bf60':i%2?'#8aaef8':'#657999',lineWidth:i===2?2:1,lineStyle:i===2?0:2,priceLineVisible:false,lastValueVisible:false});
+        line.setData([{time:last.time,value:last.close},...data.bands.map((b,j)=>({time:last.time+(j+1)*14400,value:b[i]}))]);scenarioLines.push(line);
+      }
+      chart.timeScale().setVisibleLogicalRange({from:Math.max(0,candles.length-48),to:candles.length+horizon+2});
+      const pct=n=>(100*n/data.count).toLocaleString('it-IT',{maximumFractionDigits:1})+'%';
+      const range=data.bands.at(-1);
+      box.textContent='Tra '+(horizon*4)+' ore dalla chiusura del '+fullDate.format((last.time+14400)*1000)+': fascia centrale 90% '+euros.format(range[0])+' – '+euros.format(range[4])+'. Stop prima del target '+pct(data.stops)+' · Target prima dello stop '+pct(data.targets)+' · Nessuno '+pct(data.neither)+'. Profitto finale oltre il costo ipotizzato dello 0,25%: '+pct(data.profitable)+' (posizione mantenuta fino alla fine).';
+    };
+    worker.postMessage({closes:candles.map(p=>p.close),horizon,direction,stop,target,seed:last.time});
+  }
+  if(byId('sim-run')){
+    byId('sim-run').onclick=simulatePrice;
+    for(const id of ['sim-direction','sim-horizon','sim-stop','sim-target'])byId(id).oninput=clearSimulation;
+  }
   function loadLibrary(){
     if(window.LightweightCharts) return Promise.resolve();
     if(!library) library = new Promise((resolve,reject)=>{
@@ -32,6 +66,7 @@
   }
   async function draw(){
     const generation=++version, token=cloudConnected?cloudToken:'', pair=symbol.value, equity=mode.value==='equity';
+    if(byId('sim-controls')){clearSimulation();candles=[];byId('sim-controls').hidden=equity;byId('sim-run').disabled=true;}
     session=token;symbol.disabled=equity;detail.textContent='';status.textContent='Caricamento…';
     if(chart)for(const s of series)chart.removeSeries(s);
     series=[];selectedEvents=new Map();
@@ -51,6 +86,11 @@
         }
       }else{
         const s=chart.addCandlestickSeries({upColor:'#51d8a4',downColor:'#eb7784',borderVisible:false,wickUpColor:'#51d8a4',wickDownColor:'#eb7784'});s.setData(points);series.push(s);
+      }
+      if(!equity&&byId('sim-run')){
+        let start=0;
+        for(let i=1;i<points.length;i++)if(points[i].time-points[i-1].time!==14400)start=i;
+        candles=points.slice(start);byId('sim-run').disabled=false;
       }
       const markers=series.map(()=>[]);
       for(const e of (events?.history||[]).slice().reverse())for(const a of e.actions){
@@ -72,7 +112,7 @@
   }
   byId('open-market-chart').onclick=()=>{dialog.showModal();draw();};
   byId('close-market-chart').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{version++;if(chart)chart.remove();chart=null;series=[];selectedEvents.clear();detail.textContent='';});
+  dialog.addEventListener('close',()=>{version++;if(byId('sim-run'))clearSimulation();if(chart)chart.remove();chart=null;series=[];selectedEvents.clear();detail.textContent='';});
   mode.onchange=symbol.onchange=draw;
   byId('chart-reset').onclick=()=>chart?.timeScale().fitContent();
   byId('chart-reload').onclick=draw;

@@ -8,30 +8,15 @@
   const step = () => Number(interval.value) * 60;
   let chart, series = [], version = 0, selectedEvents = new Map(), library, session;
   let simulationWorker=null, scenarioLines=[], candles=[];
-  let scenarioPrimitive=null;
-  function showPaths(samples,last){
-    const colors={target:'rgba(81,216,164,.13)',stop:'rgba(246,108,124,.13)',neither:'rgba(117,184,255,.16)'};
-    const priceSeries=series[0];
-    const renderer={draw(target){
-      target.useMediaCoordinateSpace(({context:ctx})=>{
-        const times=Array.from({length:samples[0].prices.length+1},(_,i)=>chart.timeScale().timeToCoordinate(last.time+i*step()));
-        const startY=priceSeries.priceToCoordinate(last.close);
-        if(startY===null||times.some(x=>x===null))return;
-        ctx.save();ctx.lineWidth=.8;
-        for(const sample of samples){
-          ctx.strokeStyle=colors[sample.outcome];ctx.beginPath();ctx.moveTo(times[0],startY);
-          sample.prices.forEach((value,i)=>ctx.lineTo(times[i+1],priceSeries.priceToCoordinate(value)));
-          ctx.stroke();
-        }
-        ctx.restore();
-      });
-    }};
-    const view={zOrder:()=>'bottom',renderer:()=>renderer};
-    scenarioPrimitive={paneViews:()=>[view]};
-    priceSeries.attachPrimitive(scenarioPrimitive);
+  let paths=[],openBar=null,lastTradeTime=0;
+  let marketSeries=null,historyLength=0;
+  const colors=['#51d8a4','#97efbd','#eb7784','#ffadb3'];
+  function renderPaths(){
+    const base=openBar||candles.at(-1);
+    paths.forEach((path,k)=>scenarioLines[k].setData(path.map((ratio,i)=>({time:base.time+i*step(),value:base.close*ratio}))));
   }
   function clearSimulation(){
-    if(scenarioPrimitive){series[0].detachPrimitive(scenarioPrimitive);scenarioPrimitive=null;}
+    paths=[];
     simulationWorker?.terminate();simulationWorker=null;
     if(chart)for(const line of scenarioLines)chart.removeSeries(line);
     scenarioLines=[];byId('sim-result').textContent='';
@@ -41,25 +26,30 @@
     if(!chart||!candles.length)return;
     const horizon=Number(byId('sim-horizon').value),direction=Number(byId('sim-direction').value);
     const stop=byId('sim-stop').valueAsNumber/100,target=byId('sim-target').valueAsNumber/100;
-    const last=candles.at(-1),box=byId('sim-result');
-    const worker=new Worker('./price-simulation.js?v=3');simulationWorker=worker;
-    box.textContent='Calcolo di 5.000 percorsi…';
+    const box=byId('sim-result');
+    const worker=new Worker('./price-simulation.js?v=4');simulationWorker=worker;
+    box.textContent='Calcolo dei quattro scenari…';
     worker.onerror=()=>{box.textContent='Simulazione non disponibile. Riprova.';worker.terminate();};
     worker.onmessage=({data})=>{
       if(simulationWorker!==worker)return;
       worker.terminate();simulationWorker=null;
       if(data.error){box.textContent=data.error;return;}
-      for(const [i,title] of ['P5','P25','Mediana','P75','P95'].entries()){
-        const line=chart.addLineSeries({title,color:i===2?'#f3bf60':i%2?'#8aaef8':'#657999',lineWidth:i===2?2:1,lineStyle:i===2?0:2,priceLineVisible:false,lastValueVisible:false});
-        line.setData([{time:last.time,value:last.close},...data.bands.map((b,j)=>({time:last.time+(j+1)*step(),value:b[i]}))]);scenarioLines.push(line);
-      }
-      showPaths(data.samples,last);
-      chart.timeScale().setVisibleLogicalRange({from:Math.max(0,candles.length-48),to:candles.length+horizon+2});
-      const pct=n=>(100*n/data.count).toLocaleString('it-IT',{maximumFractionDigits:1})+'%';
-      const range=data.bands.at(-1);
-      box.textContent=data.samples.length+' percorsi visibili su '+data.count+'. Tra '+((horizon*step()/3600).toLocaleString('it-IT'))+' ore dalla chiusura del '+fullDate.format((last.time+step())*1000)+': fascia centrale 90% '+euros.format(range[0])+' – '+euros.format(range[4])+'. Stop prima del target '+pct(data.stops)+' · Target prima dello stop '+pct(data.targets)+' · Nessuno '+pct(data.neither)+'. Profitto finale oltre il costo ipotizzato dello 0,25%: '+pct(data.profitable)+' (posizione mantenuta fino alla fine).';
+      paths=data.paths;
+      scenarioLines=colors.map(color=>chart.addLineSeries({color,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));
+      renderPaths();
+      const lastIndex=historyLength-1+(openBar?1:0);
+      chart.timeScale().setVisibleLogicalRange({from:Math.max(0,lastIndex-48),to:lastIndex+horizon+2});
+      const outcomes=paths.map(path=>{
+        for(const ratio of path){
+          const pnl=direction*(ratio-1);
+          if(pnl<=-stop)return 'stop';
+          if(pnl>=target)return 'target';
+        }
+        return 'nessuno';
+      });
+      box.textContent='4 scenari · 2 in salita e 2 in discesa · Orizzonte '+(horizon*step()/3600).toLocaleString('it-IT')+' ore · Target raggiunto in '+outcomes.filter(x=>x==='target').length+' scenari · Stop in '+outcomes.filter(x=>x==='stop').length+'.';
     };
-    worker.postMessage({closes:candles.map(p=>p.close),horizon,direction,stop,target,seed:last.time});
+    worker.postMessage({closes:candles.map(p=>p.close),horizon});
   }
   if(byId('sim-run')){
     byId('sim-run').onclick=simulatePrice;
@@ -91,13 +81,6 @@
     });
   }
   async function priceHistory(pair,minutes){
-    let cached;
-    try{
-      cached=await get('/candles?symbol='+encodeURIComponent(pair)+'&interval='+minutes,'');
-      const last=cached.data.at(-1);
-      const start=Number(last?.start)||Date.parse(last?.start);
-      if(Date.now()-start < minutes*120000+60000)return {...cached,source:'Cloudflare'};
-    }catch{}
     try{
       const response=await fetch('https://api.kraken.com/0/public/OHLC?pair='+pair.replace('-','')+'&interval='+minutes,{signal:AbortSignal.timeout(12000)});
       if(!response.ok)throw Error('Kraken HTTP '+response.status);
@@ -106,24 +89,42 @@
       if(!rows?.length)throw Error('Storico Kraken non disponibile');
       const data=rows.slice(0,-1).map(([time,open,high,low,close])=>({start:time*1000,open,high,low,close}));
       if(!data.length)throw Error('Nessuna candela chiusa');
-      return {data,source:'Kraken'};
+      const [time,open,high,low,close]=rows.at(-1);
+      return {data,source:'Kraken',openBar:{time:Number(time),open:+open,high:+high,low:+low,close:+close}};
     }catch(error){
-      if(cached?.data?.length)return {...cached,source:'cache Cloudflare in ritardo'};
+      const cached=await get('/candles?symbol='+encodeURIComponent(pair)+'&interval='+minutes,'').catch(()=>null);
+      if(cached?.data?.length)return {...cached,source:'cache Cloudflare'};
       throw error;
     }
   }
-  let liveLine=null, liveSeries=null;
   function showTrade({detail:trade}){
-    if(!dialog.open||mode.value==='equity'||!liveSeries||trade.pair!==symbol.value.replace('-','/')||Date.now()-trade.time>60000)return;
-    const options={price:trade.value,color:'#eed090',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Ultimo scambio'};
-    if(liveLine)liveLine.applyOptions(options);
-    else liveLine=liveSeries.createPriceLine(options);
+    if(!dialog.open||mode.value==='equity'||!marketSeries||trade.pair!==symbol.value.replace('-','/'))return;
+    const label=byId('chart-live-price');
+    if(Date.now()-trade.time>60000){label.textContent='In attesa di scambi recenti';return;}
+    if(trade.time===lastTradeTime&&openBar?.close===trade.value)return;
+    const duration=step(),time=Math.floor(trade.time/1000/duration)*duration;
+    if(time<=(candles.at(-1)?.time??0)||openBar&&time<openBar.time)return;
+    for(const tick of trade.trades){
+      if(tick.time<time*1000||tick.time<lastTradeTime)continue;
+      if(!openBar||time!==openBar.time){
+        if(openBar&&openBar.time+duration===time){candles.push({...openBar});historyLength++;simulatePrice();}
+        else if(openBar&&openBar.time+duration<time){draw();return;}
+        openBar={time,open:tick.value,low:tick.value,high:tick.value,close:tick.value};
+      }
+      openBar.high=Math.max(openBar.high,tick.value);
+      openBar.low=Math.min(openBar.low,tick.value);
+      openBar.close=tick.value;
+    }
+    lastTradeTime=trade.time;
+    marketSeries.update(openBar);
+    renderPaths();
+    label.textContent='Candela aperta · '+euros.format(openBar.close)+' · Ultimo scambio '+new Date(trade.time).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'});
   }
   window.addEventListener('market-trade',showTrade);
   async function draw(){
     const generation=++version, token=cloudConnected?cloudToken:'', pair=symbol.value, equity=mode.value==='equity';
     if(byId('sim-controls')){clearSimulation();candles=[];byId('sim-controls').hidden=equity;byId('sim-run').disabled=true;}
-    liveLine=null;liveSeries=null;interval.disabled=equity;
+    openBar=null;lastTradeTime=0;marketSeries=null;byId('chart-live-price').textContent=equity?'':'In attesa dello scambio live';interval.disabled=equity;
     if(!equity&&byId('tick-pair').value!==pair.replace('-','/')){
       byId('tick-pair').value=pair.replace('-','/');byId('tick-pair').dispatchEvent(new Event('change'));
     }
@@ -145,7 +146,7 @@
           s.setData(points.map(p=>Number.isFinite(p[key])?{time:p.time,value:p[key]}:{time:p.time}));series.push(s);
         }
       }else{
-        const s=chart.addCandlestickSeries({upColor:'#51d8a4',downColor:'#eb7784',borderVisible:false,wickUpColor:'#51d8a4',wickDownColor:'#eb7784'});s.setData(points);series.push(s);liveSeries=s;
+        const s=chart.addCandlestickSeries({upColor:'#51d8a4',downColor:'#eb7784',borderVisible:false,wickUpColor:'#51d8a4',wickDownColor:'#eb7784'});s.setData(points);series.push(s);marketSeries=s;historyLength=points.length;if(raw.openBar){openBar=raw.openBar;s.update(openBar);}
       }
       if(!equity&&byId('sim-run')){
         let start=0;

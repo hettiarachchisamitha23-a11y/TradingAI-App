@@ -25,6 +25,21 @@
       <p class="muted" id="equity-status" aria-live="polite">Collega Cloud LAB per visualizzare le ultime 24 ore.</p>
       <canvas hidden id="equity-chart" style="width:100%;height:220px" role="img" aria-label="Andamento in euro di V18, V24 e benchmark Bitcoin"></canvas>
       <p id="equity-values" class="small"></p>
+      <button id="open-market-chart" class="button" type="button">Apri grafico interattivo</button>
+      <dialog id="market-dialog" aria-labelledby="market-chart-title" style="background:#111821;color:#e5edf6;border:1px solid #475767;border-radius:12px;width:min(960px,96vw);max-width:96vw;max-height:94dvh;padding:16px;box-sizing:border-box">
+        <div class="section-head"><h2 id="market-chart-title">Grafico interattivo</h2><button type="button" class="button secondary-button" id="close-market-chart">Chiudi</button></div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+          <label>Grafico <select id="chart-mode"><option value="price">Prezzo · 4 ore</option><option value="equity">Portafogli V18 e V24</option></select></label>
+          <label>Coppia <select id="chart-symbol"><option>BTC-EUR</option><option>ETH-EUR</option><option>SOL-EUR</option></select></label>
+          <button type="button" class="button secondary-button" id="chart-reset">Mostra tutto</button>
+          <button type="button" class="button secondary-button" id="chart-reload">Aggiorna</button>
+        </div>
+        <p id="chart-message" class="small muted" aria-live="polite"></p>
+        <div id="interactive-plot" style="height:clamp(225px,50dvh,520px);width:100%"></div>
+        <p class="small muted">Trascina per scorrere. Usa due dita o la rotella per lo zoom. Tocca una freccia per leggere l’operazione.</p>
+        <p id="chart-detail" aria-live="polite"></p>
+        <small><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Grafici con TradingView Lightweight Charts™</a></small>
+      </dialog>
     </section>
     <section class="panel" id="registro-decisioni">
       <div class="section-head"><h2>Registro delle decisioni</h2></div>
@@ -199,5 +214,6 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
+<script src="./interactive-chart.js?v=1" defer></script>
 </body>
 </html>

@@ -41,6 +41,18 @@
         <small><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Grafici con TradingView Lightweight Charts™</a></small>
       </dialog>
     </section>
+    <section class="panel" id="v24-confronto">
+      <h2>V24 a confronto</h2>
+      <p class="small muted" id="comparison-status" aria-live="polite">Collega Cloud LAB per confrontare i due portafogli paper.</p>
+      <div id="comparison-body" hidden>
+        <div class="indicator-line"><span style="color:#75b8ff">Controllo V24</span><strong id="comparison-control"></strong></div>
+        <div class="indicator-line"><span style="color:#51d8a4">Variante · massimo due tranche</span><strong id="comparison-cap"></strong></div>
+        <div class="indicator-line"><span>Differenza (variante − controllo)</span><strong id="comparison-delta"></strong></div>
+        <canvas id="comparison-chart" style="width:100%;height:210px" role="img" aria-label="Valore dei due portafogli in euro negli ultimi 1440 cicli"></canvas>
+        <p class="small muted" id="comparison-caption"></p>
+        <details><summary id="comparison-count">Ingressi bloccati</summary><ol id="comparison-blocks"></ol></details>
+      </div>
+    </section>
     <section class="panel" id="registro-decisioni">
       <div class="section-head"><h2>Registro delle decisioni</h2></div>
       <p class="small muted" id="decision-status" aria-live="polite">Collega Cloud LAB per consultare le decisioni.</p>
@@ -215,5 +227,57 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 <script src="./interactive-chart.js?v=1" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+  const el=id=>document.getElementById('comparison-'+id);
+  const euro=new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'});
+  const fmt=new Intl.DateTimeFormat('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'});
+  const stamp=slot=>fmt.format(slot*60000);
+  let rows=[],session='',due=0,busy=false;
+  function paint(){
+    if(!rows.length||el('body').hidden)return;
+    const c=el('chart'),w=c.clientWidth,h=210,dpr=devicePixelRatio||1;
+    if(w<100)return;
+    c.width=w*dpr;c.height=h*dpr;
+    const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
+    const vals=rows.flatMap(r=>[r.control_equity,r.capped_equity]);
+    const lo=Math.min(...vals)-.5,hi=Math.max(...vals)+.5;
+    const first=rows[0].slot,last=rows.at(-1).slot;
+    const x=t=>82+(w-98)*(t-first)/Math.max(1,last-first),y=v=>170-(v-lo)*150/(hi-lo);
+    ctx.font='12px system-ui';ctx.fillStyle='#bdcada';
+    for(let i=0;i<4;i++){const v=lo+i*(hi-lo)/3;ctx.fillText(euro.format(v),1,y(v)+4);ctx.strokeStyle='#35404b';ctx.beginPath();ctx.moveTo(82,y(v));ctx.lineTo(w-16,y(v));ctx.stroke();}
+    for(const [field,color,dash] of [['control_equity','#75b8ff',[]],['capped_equity','#51d8a4',[5,4]]]){
+      ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=2;ctx.setLineDash(dash);ctx.beginPath();
+      rows.forEach((r,i)=>{if(!i||r.slot!==rows[i-1].slot+1)ctx.moveTo(x(r.slot),y(r[field]));else ctx.lineTo(x(r.slot),y(r[field]));});ctx.stroke();
+      ctx.fillRect(x(last)-1,y(rows.at(-1)[field])-1,3,3);
+    }
+    ctx.fillStyle='#bdcada';ctx.fillText(stamp(first),2,200);ctx.textAlign='right';ctx.fillText(stamp(last),w-4,200);
+  }
+  function show(data){
+    rows=data.points;
+    el('body').hidden=!rows.length;
+    if(!rows.length){el('status').textContent='In attesa del primo ciclo.';return;}
+    const r=rows.at(-1);
+    el('status').textContent='Ultimo ciclo '+stamp(r.slot)+' · '+r.status+' · ora italiana';
+    el('control').textContent=euro.format(r.control_equity);el('cap').textContent=euro.format(r.capped_equity);
+    el('delta').textContent=euro.format(r.capped_equity-r.control_equity);
+    el('caption').textContent=rows.every(p=>Math.abs(p.control_equity-p.capped_equity)<.000001)?'Le due curve coincidono nel periodo visualizzato.':'Blu continuo: controllo. Verde tratteggiato: variante.';
+    el('count').textContent='Ingressi bloccati · '+data.blockedCount;
+    const items=data.blocked.map(b=>{const li=document.createElement('li');const outcome=b.control_status==='CLOSED'?'Controllo chiuso '+fmt.format(b.closed_at)+' · P&L '+euro.format(b.control_pnl):b.control_status==='OPEN'?'Posizione di controllo aperta':'Nessuna apertura corrispondente nel controllo';li.textContent=[stamp(b.slot),b.symbol,b.side,b.tranche,outcome].join(' · ');return li;});
+    if(!items.length){const li=document.createElement('li');li.textContent='Il limite non ha ancora bloccato ingressi.';items.push(li);}
+    el('blocks').replaceChildren(...items);paint();
+  }
+  async function refresh(){
+    const token=cloudConnected?cloudToken:'';
+    if(session!==token){session=token;rows=[];el('body').hidden=true;el('blocks').replaceChildren();due=0;el('status').textContent=token?'Caricamento…':'Collega Cloud LAB per confrontare i due portafogli paper.';}
+    if(!token||busy||Date.now()<due||document.hidden)return;
+    busy=true;due=Date.now()+60000;
+    try{const response=await fetch(API_BASE+'/analytics/v24-comparison',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(15000)});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(cloudConnected&&token===cloudToken)show(data);}
+    catch(e){if(cloudConnected&&token===cloudToken)el('status').textContent='Aggiornamento in attesa · '+e.message;}
+    finally{busy=false;}
+  }
+  window.addEventListener('resize',paint);setInterval(refresh,2000);refresh();
+});
+</script>
 </body>
 </html>

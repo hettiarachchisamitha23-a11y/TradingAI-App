@@ -17,8 +17,8 @@
     const horizon=Number(byId('sim-horizon').value),direction=Number(byId('sim-direction').value);
     const stop=byId('sim-stop').valueAsNumber/100,target=byId('sim-target').valueAsNumber/100;
     const last=candles.at(-1),box=byId('sim-result');
-    const worker=new Worker('./price-simulation.js?v=1');simulationWorker=worker;
-    box.textContent='Calcolo di 1.500 percorsi…';
+    const worker=new Worker('./price-simulation.js?v=2');simulationWorker=worker;
+    box.textContent='Calcolo di 5.000 percorsi…';
     worker.onerror=()=>{box.textContent='Simulazione non disponibile. Riprova.';worker.terminate();};
     worker.onmessage=({data})=>{
       if(simulationWorker!==worker)return;
@@ -37,7 +37,7 @@
   }
   if(byId('sim-run')){
     byId('sim-run').onclick=simulatePrice;
-    for(const id of ['sim-direction','sim-horizon','sim-stop','sim-target'])byId(id).oninput=clearSimulation;
+    for(const id of ['sim-direction','sim-horizon','sim-stop','sim-target'])byId(id).onchange=simulatePrice;
   }
   function loadLibrary(){
     if(window.LightweightCharts) return Promise.resolve();
@@ -90,7 +90,7 @@
       if(!equity&&byId('sim-run')){
         let start=0;
         for(let i=1;i<points.length;i++)if(points[i].time-points[i-1].time!==14400)start=i;
-        candles=points.slice(start);byId('sim-run').disabled=false;
+        candles=points.slice(start);byId('sim-run').disabled=false;queueMicrotask(simulatePrice);
       }
       const markers=series.map(()=>[]);
       for(const e of (events?.history||[]).slice().reverse())for(const a of e.actions){

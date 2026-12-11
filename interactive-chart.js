@@ -6,7 +6,30 @@
   const euros = new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR',maximumFractionDigits:4});
   let chart, series = [], version = 0, selectedEvents = new Map(), library, session;
   let simulationWorker=null, scenarioLines=[], candles=[];
+  let scenarioPrimitive=null;
+  function showPaths(samples,last){
+    const colors={target:'rgba(81,216,164,.13)',stop:'rgba(246,108,124,.13)',neither:'rgba(117,184,255,.16)'};
+    const priceSeries=series[0];
+    const renderer={draw(target){
+      target.useMediaCoordinateSpace(({context:ctx})=>{
+        const times=Array.from({length:samples[0].prices.length+1},(_,i)=>chart.timeScale().timeToCoordinate(last.time+i*14400));
+        const startY=priceSeries.priceToCoordinate(last.close);
+        if(startY===null||times.some(x=>x===null))return;
+        ctx.save();ctx.lineWidth=.8;
+        for(const sample of samples){
+          ctx.strokeStyle=colors[sample.outcome];ctx.beginPath();ctx.moveTo(times[0],startY);
+          sample.prices.forEach((value,i)=>ctx.lineTo(times[i+1],priceSeries.priceToCoordinate(value)));
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+    }};
+    const view={zOrder:()=>'bottom',renderer:()=>renderer};
+    scenarioPrimitive={paneViews:()=>[view]};
+    priceSeries.attachPrimitive(scenarioPrimitive);
+  }
   function clearSimulation(){
+    if(scenarioPrimitive){series[0].detachPrimitive(scenarioPrimitive);scenarioPrimitive=null;}
     simulationWorker?.terminate();simulationWorker=null;
     if(chart)for(const line of scenarioLines)chart.removeSeries(line);
     scenarioLines=[];byId('sim-result').textContent='';
@@ -17,7 +40,7 @@
     const horizon=Number(byId('sim-horizon').value),direction=Number(byId('sim-direction').value);
     const stop=byId('sim-stop').valueAsNumber/100,target=byId('sim-target').valueAsNumber/100;
     const last=candles.at(-1),box=byId('sim-result');
-    const worker=new Worker('./price-simulation.js?v=2');simulationWorker=worker;
+    const worker=new Worker('./price-simulation.js?v=3');simulationWorker=worker;
     box.textContent='Calcolo di 5.000 percorsi…';
     worker.onerror=()=>{box.textContent='Simulazione non disponibile. Riprova.';worker.terminate();};
     worker.onmessage=({data})=>{
@@ -28,10 +51,11 @@
         const line=chart.addLineSeries({title,color:i===2?'#f3bf60':i%2?'#8aaef8':'#657999',lineWidth:i===2?2:1,lineStyle:i===2?0:2,priceLineVisible:false,lastValueVisible:false});
         line.setData([{time:last.time,value:last.close},...data.bands.map((b,j)=>({time:last.time+(j+1)*14400,value:b[i]}))]);scenarioLines.push(line);
       }
+      showPaths(data.samples,last);
       chart.timeScale().setVisibleLogicalRange({from:Math.max(0,candles.length-48),to:candles.length+horizon+2});
       const pct=n=>(100*n/data.count).toLocaleString('it-IT',{maximumFractionDigits:1})+'%';
       const range=data.bands.at(-1);
-      box.textContent='Tra '+(horizon*4)+' ore dalla chiusura del '+fullDate.format((last.time+14400)*1000)+': fascia centrale 90% '+euros.format(range[0])+' – '+euros.format(range[4])+'. Stop prima del target '+pct(data.stops)+' · Target prima dello stop '+pct(data.targets)+' · Nessuno '+pct(data.neither)+'. Profitto finale oltre il costo ipotizzato dello 0,25%: '+pct(data.profitable)+' (posizione mantenuta fino alla fine).';
+      box.textContent=data.samples.length+' percorsi visibili su '+data.count+'. Tra '+(horizon*4)+' ore dalla chiusura del '+fullDate.format((last.time+14400)*1000)+': fascia centrale 90% '+euros.format(range[0])+' – '+euros.format(range[4])+'. Stop prima del target '+pct(data.stops)+' · Target prima dello stop '+pct(data.targets)+' · Nessuno '+pct(data.neither)+'. Profitto finale oltre il costo ipotizzato dello 0,25%: '+pct(data.profitable)+' (posizione mantenuta fino alla fine).';
     };
     worker.postMessage({closes:candles.map(p=>p.close),horizon,direction,stop,target,seed:last.time});
   }

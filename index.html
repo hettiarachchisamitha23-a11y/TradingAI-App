@@ -37,6 +37,18 @@
         <p id="chart-message" class="small muted" aria-live="polite"></p>
         <div id="interactive-plot" style="height:clamp(225px,50dvh,520px);width:100%"></div>
         <p class="small muted">Trascina per scorrere. Usa due dita o la rotella per lo zoom. Tocca una freccia per leggere l’operazione.</p>
+        <fieldset id="sim-controls" style="border:1px solid #475767;border-radius:10px;padding:12px;margin:12px 0">
+          <legend>Simulazione del prezzo</legend>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+            <label>Orizzonte <select id="sim-horizon"><option value="6">1 giorno</option><option value="12">2 giorni</option><option value="24" selected>4 giorni</option><option value="42">7 giorni</option></select></label>
+            <label>Posizione <select id="sim-direction"><option value="1">Long</option><option value="-1">Short</option></select></label>
+            <label>Stop (%) <input id="sim-stop" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
+            <label>Target (%) <input id="sim-target" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
+            <button type="button" class="button" id="sim-run" disabled>Simula 1.500 percorsi</button>
+          </div>
+          <p class="small muted">Scenari sperimentali basati sulla volatilità recente. Stop e target sono valutati alle chiusure simulate di 4 ore. Le frequenze dipendono dal modello.</p>
+          <p id="sim-result" aria-live="polite"></p>
+        </fieldset>
         <p id="chart-detail" aria-live="polite"></p>
         <small><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Grafici con TradingView Lightweight Charts™</a></small>
       </dialog>
@@ -226,7 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=1" defer></script>
+<script src="./interactive-chart.js?v=2" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);

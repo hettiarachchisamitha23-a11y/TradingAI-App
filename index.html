@@ -20,6 +20,12 @@
       <div><p class="eyebrow">PANORAMICA</p><h1>Portafoglio</h1><p class="muted">Analisi e simulazione. Nessun ordine reale viene inviato.</p></div>
       <div class="status-card"><span class="status-dot"></span><span id="connection-status">Dati di mercato non collegati</span></div>
     </section>
+    <section class="panel" id="equity-live">
+      <div class="section-head"><h2>Andamento dei portafogli</h2><span class="tag">5 MIN</span></div>
+      <p class="muted" id="equity-status" aria-live="polite">Collega Cloud LAB per visualizzare le ultime 24 ore.</p>
+      <canvas hidden id="equity-chart" style="width:100%;height:220px" role="img" aria-label="Andamento in euro di V18, V24 e benchmark Bitcoin"></canvas>
+      <p id="equity-values" class="small"></p>
+    </section>
     <section class="panel">
       <div class="section-head"><div><p class="eyebrow">ACCESSO PRIVATO</p><h2>Connessione Cloudflare</h2></div><span class="tag">CLOUD</span></div>
       <p class="muted">Collega il token per consultare il motore cloud. Se scegli di ricordarlo, il token viene salvato nel browser per 7 giorni, anche dopo la chiusura dell’app. Usa questa opzione solo su un dispositivo privato. Disconnetti per rimuoverlo.</p>
@@ -94,5 +100,50 @@
   </main>
   <footer>TradingAI <span>Versione 27 · motore cloud in collaudo</span></footer>
   <script src="./app.js?v=29" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const chart = document.getElementById('equity-chart');
+  const status = document.getElementById('equity-status');
+  const values = document.getElementById('equity-values');
+  const money = new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'});
+  const time = stamp => new Date(stamp).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+  let points = [], lastLoad = 0, pending = false, previousToken = '';
+  function draw(){
+    if(!points.length) return;
+    chart.hidden = false;
+    const width = chart.clientWidth, height = 220, ratio = devicePixelRatio || 1;
+    chart.width = width*ratio; chart.height = height*ratio;
+    const ctx = chart.getContext('2d'); ctx.scale(ratio,ratio);
+    const base = points.find(p=>p.btc>0)?.btc;
+    const series = [['V18','#51d8a4',p=>p.v18],['V24','#75b8ff',p=>p.v24],['BTC','#e4bc70',p=>base&&p.btc>0?10000*p.btc/base:null]];
+    const amounts = series.flatMap(s=>points.map(s[2]).filter(Number.isFinite));
+    if(!amounts.length) return;
+    const lo=Math.min(...amounts)-1, hi=Math.max(...amounts)+1;
+    const first=points[0],last=points.at(-1),left=62,right=width-10;
+    const x=t=>left+(right-left)*(t-first.ts)/Math.max(1,last.ts-first.ts);
+    const y=v=>172-(v-lo)*155/(hi-lo);
+    ctx.font='12px system-ui';ctx.fillStyle='#bdcada';
+    for(let i=0;i<4;i++){const v=lo+i*(hi-lo)/3;ctx.fillText(Math.round(v).toLocaleString('it-IT'),1,y(v)+4);ctx.strokeStyle='#35404b';ctx.beginPath();ctx.moveTo(left,y(v));ctx.lineTo(right,y(v));ctx.stroke();}
+    for(const [,color,read] of series){let prev;ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=2;for(const p of points){const v=read(p);if(!Number.isFinite(v)){prev=null;continue;}if(prev&&p.ts-prev.ts<=300000){ctx.beginPath();ctx.moveTo(x(prev.ts),y(read(prev)));ctx.lineTo(x(p.ts),y(v));ctx.stroke();}ctx.fillRect(x(p.ts)-1,y(v)-1,2,2);prev=p;}}
+    ctx.fillStyle='#bdcada';ctx.fillText(time(first.ts),left,199);ctx.textAlign='right';ctx.fillText(time(last.ts),right,199);
+    values.replaceChildren(...series.map(([name,color,read])=>{const s=document.createElement('span');s.style.color=color;s.style.marginRight='1em';s.textContent=name+' '+(Number.isFinite(read(last))?money.format(read(last)):'—');return s;}));
+  }
+  async function refresh(){
+    const token=cloudConnected?cloudToken:'';
+    if(previousToken!==token){points=[];chart.hidden=true;values.textContent='';lastLoad=0;previousToken=token;status.textContent=token?'Caricamento…':'Collega Cloud LAB per visualizzare le ultime 24 ore.';}
+    if(!token||pending||Date.now()-lastLoad<30000||document.hidden)return;
+    pending=true;lastLoad=Date.now();
+    try{
+      const response=await fetch(API_BASE+'/analytics/equity',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(12000)});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const data=await response.json();if(!cloudConnected||cloudToken!==token)return;
+      points=data.points;draw();
+      status.textContent=points.length?'Ultimo dato '+time(points.at(-1).ts)+' · BTC confrontato su 10.000 € dalla prima rilevazione visibile.':'In attesa della prima rilevazione.';
+    }catch(e){if(token===cloudToken)status.textContent='Aggiornamento in attesa ('+e.message+').';}
+    finally{pending=false;}
+  }
+  window.addEventListener('resize',draw);refresh();setInterval(refresh,2000);
+});
+</script>
 </body>
 </html>

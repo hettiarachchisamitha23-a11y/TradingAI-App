@@ -30,7 +30,7 @@
       <strong id="tick-price">—</strong><p id="tick-status" class="small muted">Connessione a Kraken…</p>
       <canvas id="tick-plot" style="width:100%;height:190px" role="img" aria-label="Scambi Kraken degli ultimi due minuti e scenari a trenta secondi"></canvas>
       <p id="tick-range">In attesa dello storico.</p>
-      <p class="small muted">Verde: scambi eseguiti. Oro: mediana simulata. Blu: fascia centrale degli scenari. Aggiornamento ogni secondo mentre la pagina è visibile.</p>
+      <p class="small muted">Dall’ultimo scambio partono quattro scenari a 30 secondi. Verde per i due rialzi, rosso per i due ribassi. Aggiornamento ogni secondo mentre la pagina è visibile.</p>
       <details><summary>Ultimi otto scambi</summary><p id="tick-tape" class="small"></p></details>
     </div>
 
@@ -45,7 +45,8 @@
           <button type="button" class="button secondary-button" id="chart-reload">Aggiorna</button>
         </div>
         <p id="chart-message" class="small muted" aria-live="polite"></p>
-        <div id="interactive-plot" style="height:clamp(225px,50dvh,520px);width:100%"></div>
+        <p class="small muted" id="chart-live-price"></p>
+          <div id="interactive-plot" style="height:clamp(225px,50dvh,520px);width:100%"></div>
         <p class="small muted">Trascina per scorrere. Usa due dita o la rotella per lo zoom. Tocca una freccia per leggere l’operazione.</p>
         <fieldset id="sim-controls" style="border:1px solid #475767;border-radius:10px;padding:12px;margin:12px 0">
           <legend>Simulazione del prezzo</legend>
@@ -54,9 +55,9 @@
             <label>Posizione <select id="sim-direction"><option value="1">Long</option><option value="-1">Short</option></select></label>
             <label>Stop (%) <input id="sim-stop" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
             <label>Target (%) <input id="sim-target" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
-            <button type="button" class="button" id="sim-run" disabled>Ricalcola 5.000 percorsi</button>
+            <button type="button" class="button" id="sim-run" disabled>Ricalcola 4 scenari</button>
           </div>
-          <p class="small muted">400 percorsi su 5.000: verde se raggiunge prima il target, rosso se raggiunge prima lo stop, azzurro se nessuno dei due viene raggiunto. Scenari sperimentali basati sulla volatilità recente. Stop e target sono valutati alle chiusure simulate dell’intervallo selezionato. Le frequenze dipendono dal modello.</p>
+          <p class="small muted">Due scenari di rialzo e due di ribasso, dimensionati sulla volatilità recente. Stop e target sono valutati ai passi dell’intervallo selezionato.</p>
           <p id="sim-result" aria-live="polite"></p>
         </fieldset>
         <p id="chart-detail" aria-live="polite"></p>
@@ -248,7 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=5" defer></script>
+<script src="./interactive-chart.js?v=6" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);
@@ -301,6 +302,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('resize',paint);setInterval(refresh,2000);refresh();
 });
 </script>
-<script src="./live-market.js?v=2" defer></script>
+<script src="./live-market.js?v=3" defer></script>
 </body>
 </html>

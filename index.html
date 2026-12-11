@@ -38,7 +38,8 @@
       <dialog id="market-dialog" aria-labelledby="market-chart-title" style="background:#111821;color:#e5edf6;border:1px solid #475767;border-radius:12px;width:min(960px,96vw);max-width:96vw;max-height:94dvh;padding:16px;box-sizing:border-box">
         <div class="section-head"><h2 id="market-chart-title">Grafico interattivo</h2><button type="button" class="button secondary-button" id="close-market-chart">Chiudi</button></div>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
-          <label>Grafico <select id="chart-mode"><option value="price">Prezzo · 4 ore</option><option value="equity">Portafogli V18 e V24</option></select></label>
+          <label>Grafico <select id="chart-mode"><option value="price">Prezzo</option><option value="equity">Portafogli V18 e V24</option></select></label>
+          <label>Intervallo <select id="chart-interval"><option value="15">15 minuti</option><option value="60">1 ora</option><option value="240" selected>4 ore</option></select></label>
           <label>Coppia <select id="chart-symbol"><option>BTC-EUR</option><option>ETH-EUR</option><option>SOL-EUR</option></select></label>
           <button type="button" class="button secondary-button" id="chart-reset">Mostra tutto</button>
           <button type="button" class="button secondary-button" id="chart-reload">Aggiorna</button>
@@ -49,13 +50,13 @@
         <fieldset id="sim-controls" style="border:1px solid #475767;border-radius:10px;padding:12px;margin:12px 0">
           <legend>Simulazione del prezzo</legend>
           <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
-            <label>Orizzonte <select id="sim-horizon"><option value="6">1 giorno</option><option value="12">2 giorni</option><option value="24" selected>4 giorni</option><option value="42">7 giorni</option></select></label>
+            <label>Orizzonte <select id="sim-horizon"><option value="6">6 candele</option><option value="12">12 candele</option><option value="24" selected>24 candele</option><option value="42">42 candele</option></select></label>
             <label>Posizione <select id="sim-direction"><option value="1">Long</option><option value="-1">Short</option></select></label>
             <label>Stop (%) <input id="sim-stop" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
             <label>Target (%) <input id="sim-target" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
             <button type="button" class="button" id="sim-run" disabled>Ricalcola 5.000 percorsi</button>
           </div>
-          <p class="small muted">400 percorsi su 5.000: verde se raggiunge prima il target, rosso se raggiunge prima lo stop, azzurro se nessuno dei due viene raggiunto. Scenari sperimentali basati sulla volatilità recente. Stop e target sono valutati alle chiusure simulate di 4 ore. Le frequenze dipendono dal modello.</p>
+          <p class="small muted">400 percorsi su 5.000: verde se raggiunge prima il target, rosso se raggiunge prima lo stop, azzurro se nessuno dei due viene raggiunto. Scenari sperimentali basati sulla volatilità recente. Stop e target sono valutati alle chiusure simulate dell’intervallo selezionato. Le frequenze dipendono dal modello.</p>
           <p id="sim-result" aria-live="polite"></p>
         </fieldset>
         <p id="chart-detail" aria-live="polite"></p>
@@ -247,7 +248,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=4" defer></script>
+<script src="./interactive-chart.js?v=5" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);
@@ -300,6 +301,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('resize',paint);setInterval(refresh,2000);refresh();
 });
 </script>
-<script src="./live-market.js?v=1" defer></script>
+<script src="./live-market.js?v=2" defer></script>
 </body>
 </html>

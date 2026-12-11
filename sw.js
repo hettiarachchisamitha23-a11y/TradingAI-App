@@ -1,4 +1,4 @@
-const CACHE_NAME = "tradingai-shell-v32";
+const CACHE_NAME = "tradingai-shell-v33";
 const APP_FILES = ["./", "./index.html", "./style.css?v=29", "./app.js?v=29", "./manifest.webmanifest", "./icon.svg", "./interactive-chart.js?v=1"];
 self.addEventListener("install", event => {
   event.waitUntil((async()=>{const cache=await caches.open(CACHE_NAME);await cache.addAll(APP_FILES.map(path=>new Request(path,{cache:"reload"})));await self.skipWaiting();})());

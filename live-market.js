@@ -19,7 +19,7 @@
    el('tape').replaceChildren();el('plot').getContext('2d').clearRect(0,0,el('plot').width,el('plot').height);
    if(document.hidden)return;
    const generation=epoch,pair=el('pair').value;
-   sim=new Worker('./tick-paths.js?v=1');
+   sim=new Worker('./tick-paths.js?v=2');
    sim.onmessage=e=>{if(generation===epoch){forecast=e.data;busy=false;}};
    sim.onerror=()=>{busy=false;el('range').textContent='Simulazione temporaneamente indisponibile.';};
    async function fetchTrades(){
@@ -54,7 +54,7 @@
      if(sorted.length>6000)for(const r of sorted.slice(0,-6000))trades.delete(r.id);
      if(!sorted.length){el('status').textContent=(mode||'Connessione')+' · attesa scambi';return;}
      const last=sorted.at(-1),now=Date.now(),age=Math.max(0,Math.floor((now-last.time)/1000));
-     window.dispatchEvent(new CustomEvent('market-trade',{detail:{pair,time:last.time,value:last.value}}));
+     window.dispatchEvent(new CustomEvent('market-trade',{detail:{pair,time:last.time,value:last.value,trades:sorted}}));
      el('price').textContent=price(last.value)+' €';el('status').textContent='Kraken · '+mode+' · ultimo scambio '+clock.format(last.time)+' ('+age+' s fa)';
      const tail=sorted.slice(-8).reverse();el('tape').textContent=tail.map(t=>clock.format(t.time)+'  '+price(t.value)+' €').join('   ·   ');
      // Resample at one second, carrying the last observed trade through quiet seconds.
@@ -63,7 +63,7 @@
      for(let sec=begin;sec<=end;sec++){while(index+1<sorted.length&&sorted[index+1].time<(sec+1)*1000)index++;const value=sorted[index].value;if(previous)logReturns.push(Math.log(value/previous));previous=value;}
      if(age<=30&&!busy&&logReturns.length>=20&&logReturns.some(v=>v!==0)){busy=true;sim.postMessage({logReturns,base:last.value,time:last.time});}
      if(age>30)forecast=null;
-     el('range').textContent=forecast?'5.000 percorsi · fascia centrale 90% a 30 s: '+price(forecast.low.at(-1))+' – '+price(forecast.high.at(-1))+' € · base '+clock.format(forecast.time):'In attesa di scambi recenti e almeno 20 secondi di variazioni.';
+     el('range').textContent=forecast?'4 scenari a 30 s · 2 in salita e 2 in discesa · base '+clock.format(forecast.time):'In attesa di scambi recenti e almeno 20 secondi di variazioni.';
      plot(sorted.filter(t=>t.time>=last.time-120000),forecast);
    }
    mode='Connessione';connect();fetchTrades();timer=setInterval(refresh,1000);
@@ -71,13 +71,13 @@
  function plot(points,f){
    const c=el('plot'),w=c.clientWidth,h=190;if(!w||!points.length)return;
    const ratio=devicePixelRatio||1;c.width=w*ratio;c.height=h*ratio;const ctx=c.getContext('2d');ctx.scale(ratio,ratio);
-   const end=points.at(-1).time,start=end-120000,values=points.map(t=>t.value).concat(f?[...f.low,...f.high]:[]);
+   const end=points.at(-1).time,start=end-120000,values=points.map(t=>t.value).concat(f?f.paths.flat():[]);
    const min=Math.min(...values),max=Math.max(...values),pad=Math.max((max-min)*.08,min*.00001);
    const x=t=>65+(w-75)*(t-start)/150000,y=v=>158-(v-min+pad)*143/(max-min+2*pad);
    ctx.font='11px system-ui';ctx.fillStyle='#bdcada';for(let i=0;i<4;i++){const v=min+(max-min)*i/3;ctx.fillText(price(v),1,y(v)+3);}
    function line(a,color){ctx.strokeStyle=color;ctx.beginPath();a.forEach(([t,v],i)=>i?ctx.lineTo(x(t),y(v)):ctx.moveTo(x(t),y(v)));ctx.stroke();}
    line(points.map(p=>[p.time,p.value]),'#51d8a4');ctx.fillStyle='#51d8a4';ctx.fillRect(x(end)-2,y(points.at(-1).value)-2,4,4);
-   if(f)for(const [key,color] of [['low','#89a3d8'],['median','#f3bf60'],['high','#89a3d8']])line(f[key].map((v,i)=>[f.time+i*5000,v]),color);
+   if(f)f.paths.forEach((path,k)=>line(path.map((value,i)=>[f.time+i*1000,value]),['#51d8a4','#97efbd','#eb7784','#ffadb3'][k]));
    ctx.fillStyle='#bdcada';ctx.fillText('−2 min',65,181);ctx.fillText('Ultimo scambio',Math.max(70,x(end)-65),181);ctx.textAlign='right';ctx.fillText('+30 s',w-2,181);
  }
  el('pair').onchange=start;document.addEventListener('visibilitychange',()=>document.hidden?stop():start());start();

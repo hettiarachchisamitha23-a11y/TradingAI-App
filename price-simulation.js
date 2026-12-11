@@ -28,19 +28,23 @@ function simulate({closes,horizon,direction,stop,target,seed}){
     });
   }
   const paths=Array.from({length:horizon},()=>new Float64Array(count));
+  const samples=[];
   let stops=0,targets=0,profitable=0;
   for(let i=0;i<count;i++){
-    let h=particles[i],ratio=1,hit=false;
+    let h=particles[i],ratio=1,hit=false,outcome='neither';
     for(let j=0;j<horizon;j++){
       h=evolve(h);ratio*=Math.exp(Math.exp(h/2)*normal());
       paths[j][i]=closes.at(-1)*ratio;
       const pnl=direction*(ratio-1);
-      if(!hit&&pnl<=-stop){stops++;hit=true;}
-      else if(!hit&&pnl>=target){targets++;hit=true;}
+      if(!hit&&pnl<=-stop){stops++;hit=true;outcome='stop';}
+      else if(!hit&&pnl>=target){targets++;hit=true;outcome='target';}
+    }
+    if(Math.floor((i+1)*400/count)>Math.floor(i*400/count)){
+      samples.push({outcome,prices:paths.map(step=>step[i])});
     }
     if(direction*(ratio-1)>.0025)profitable++;
   }
   const bands=paths.map(values=>{values.sort();return [.05,.25,.5,.75,.95].map(q=>values[Math.floor(q*(count-1))]);});
-  return {count,bands,stops,targets,neither:count-stops-targets,profitable};
+  return {count,samples,bands,stops,targets,neither:count-stops-targets,profitable};
 }
 self.onmessage=({data})=>{try{self.postMessage(simulate(data));}catch(e){self.postMessage({error:e.message});}};

@@ -55,10 +55,13 @@
             <label>Posizione <select id="sim-direction"><option value="1">Long</option><option value="-1">Short</option></select></label>
             <label>Stop (%) <input id="sim-stop" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
             <label>Target (%) <input id="sim-target" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
-            <button type="button" class="button" id="sim-run" disabled>Ricalcola 4 scenari</button>
+            <button type="button" class="button" id="sim-run" disabled>Ricalcola 5.000 percorsi</button>
           </div>
-          <p class="small muted">Due scenari di rialzo e due di ribasso, dimensionati sulla volatilità recente. Stop e target sono valutati ai passi dell’intervallo selezionato.</p>
+          <p class="small muted">Ventaglio probabilistico: verde = target prima, rosso = stop prima, blu = nessuno. Bande P5–P95. Aggiornamento automatico con scambi recenti Kraken; simulazione illustrativa, non segnali certi.</p>
           <p id="sim-result" aria-live="polite"></p>
+          <label><input id="research-toggle" type="checkbox" checked> Figure e livelli cloud</label>
+          <p id="research-result" class="small" aria-live="polite"></p>
+          <details><summary>Notizie e rischio informativo</summary><div id="research-news" class="small"></div></details>
         </fieldset>
         <p id="chart-detail" aria-live="polite"></p>
         <small><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Grafici con TradingView Lightweight Charts™</a></small>
@@ -249,7 +252,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=6" defer></script>
+<script src="./interactive-chart.js?v=7" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);

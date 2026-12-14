@@ -409,5 +409,38 @@ function plan(c,dir){
   hybridLab.addEventListener('toggle',loadHybrid);
   symbol.addEventListener('change',()=>{hybridRequest++;hybridBox.textContent='Cambio coppia…';loadHybrid();});
   setInterval(loadHybrid,30000);
+
+  const entryLab=byId('entry-lab'),entryBox=byId('entry-summary');
+  let entryRequest=0,entryBusy=false;
+  const entryNames={LONG_NOW:'LONG immediato',SHORT_NOW:'SHORT immediato',LONG_WAIT_1:'LONG dopo 1 min',SHORT_WAIT_1:'SHORT dopo 1 min',LONG_WAIT_5:'LONG dopo 5 min',SHORT_WAIT_5:'SHORT dopo 5 min',LONG_PULLBACK:'LONG su ritracciamento',SHORT_PULLBACK:'SHORT su ritracciamento',WAIT:'WAIT'};
+  const entryReasons={HYBRID_VALIDATION_INSUFFICIENT:'Hybrid: campione insufficiente',HYBRID_NO_NET_EDGE:'Hybrid: nessun vantaggio dopo costi',ENTRY_VALIDATION_INSUFFICIENT:'Entrate: campione insufficiente',NO_ROBUST_TIMING_EDGE:'Nessuna entrata supera anche i costi stressati',NO_ELIGIBLE_ALTERNATIVE:'Nessuna alternativa idonea'};
+  function entryText(t){const p=document.createElement('p');p.textContent=t;entryBox.append(p);}
+  async function loadEntry(){
+    if(!entryLab.open||document.hidden||entryBusy||mode.value==='equity')return;
+    const pair=symbol.value,request=++entryRequest;entryBusy=true;
+    try{
+      const response=await fetch('https://tradingai-sequential.hettiarachchisamitha23.workers.dev/entry?symbol='+encodeURIComponent(pair),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const x=await response.json();if(request!==entryRequest||symbol.value!==pair||!entryLab.open)return;
+      entryBox.replaceChildren();
+      if(x.status!=='OK'){entryText('In attesa di dati allineati.');return;}
+      entryText(pair+' · '+(x.stale?'dato non recente':'ciclo '+fullDate.format(x.observedAt))+' · '+x.scenarios+' percorsi minuto campionati dal modello statistico · orizzonte comune 15m.');
+      entryText('Decisione di ricerca: '+(entryNames[x.selected]||x.selected)+' · migliore alternativa di timing (prima dei filtri): '+(entryNames[x.bestTimingModel]||x.bestTimingModel)+'.');
+      if(x.reasons?.length)entryText(x.reasons.map(k=>entryReasons[k]||k).join(' · '));
+      entryText('Ritracciamento richiesto '+geoPct(x.threshold)+' · filtro SHORT '+(!x.risk.known?'dati insufficienti':x.risk.blocked?'bloccato':'libero')+(x.risk.known?' · 7g '+geoPct(x.risk.return7d)+' · RSI 4h '+x.risk.rsi14_4h.toFixed(1):''));
+      const wrap=document.createElement('div');wrap.style.overflowX='auto';const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;min-width:520px;font-size:12px';
+      function tr(values,head=false){const row=document.createElement('tr');for(const v of values){const c=document.createElement(head?'th':'td');c.style.cssText='padding:7px 5px;text-align:left;border-bottom:1px solid #475767';c.textContent=v;row.append(c);}table.append(row);}
+      tr(['Alternativa','Media simulata','Costi ×1,5','Esecuzioni','Media osservata'],true);
+      const history=new Map((x.validation||[]).map(v=>[v.action,v]));
+      for(const row of x.rows){const h=history.get(row.id);tr([entryNames[row.id]||row.id,geoPct(row.meanNet),geoPct(row.stressMean),geoPct(row.fillRate),h?geoPct(h.meanNet)+' (n='+h.n+')':'—']);}
+      wrap.append(table);entryBox.append(wrap);
+      entryText('Casi registrati: '+(x.counts||[]).map(v=>({PENDING:'in attesa',COMPLETE:'verificati',GAP:'dati mancanti'}[v.status]||v.status)+' '+v.n).join(' · '));
+      entryText('Immediato = primo prezzo del minuto successivo; attese +1/+5 minuti. Ritracciamento: trigger nei primi 5 minuti, ingresso alla successiva osservazione. Stesso termine +15 min. Costi ipotizzati; nessun ordine, nessun rendimento di portafoglio. Le stime non sono probabilità calibrate.');
+    }catch(e){if(request===entryRequest)entryBox.textContent='Entry Intelligence in attesa di dati ('+e.message+').';}
+    finally{entryBusy=false;}
+  }
+  entryLab.addEventListener('toggle',loadEntry);
+  symbol.addEventListener('change',()=>{entryRequest++;entryBox.textContent='Cambio coppia…';loadEntry();});
+  setInterval(loadEntry,30000);
   draw();
 })();

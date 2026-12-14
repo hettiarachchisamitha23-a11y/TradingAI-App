@@ -61,11 +61,11 @@
      const end=Math.floor(last.time/1000),begin=Math.max(Math.ceil(sorted[0].time/1000),end-120);
      const logReturns=[];let index=0,previous=0;
      for(let sec=begin;sec<=end;sec++){while(index+1<sorted.length&&sorted[index+1].time<(sec+1)*1000)index++;const value=sorted[index].value;if(previous)logReturns.push(Math.log(value/previous));previous=value;}
-     if(age<=30&&!busy&&logReturns.length>=20&&logReturns.some(v=>v!==0)){const mean=logReturns.reduce((a,b)=>a+b,0)/logReturns.length,prior=Math.max(.00005,Math.sqrt(logReturns.reduce((a,b)=>a+(b-mean)**2,0)/logReturns.length*60));busy=true;sim.postMessage({price:last.value,time:last.time,prior});}
+     if(document.getElementById('mercato-live').open&&age<=30&&!busy&&logReturns.length>=20&&logReturns.some(v=>v!==0)){const mean=logReturns.reduce((a,b)=>a+b,0)/logReturns.length,prior=Math.max(.00005,Math.sqrt(logReturns.reduce((a,b)=>a+(b-mean)**2,0)/logReturns.length*60));busy=true;sim.postMessage({price:last.value,time:last.time,prior});}
      if(age>30)forecast=null;
      const pc=n=>(100*n).toFixed(1)+'%';
      el('range').textContent=forecast?'5.000 scenari · '+forecast.paths.length+' visibili · '+(forecast.reset?'inizializzazione/ripartenza':forecast.kept+' mantenuti, '+forecast.rejected+' scartati al cambio minuto')+' · '+forecast.horizons.map(h=>h.minutes+'m: rialzo '+pc(h.pUp)+', LONG oltre costi '+pc(h.pLongAfterCost)+', SHORT '+pc(h.pShortAfterCost)).join(' | ')+' · stime di modello non calibrate':'In attesa di scambi recenti e almeno 20 secondi di variazioni.';
-     plot(sorted.filter(t=>t.time>=last.time-120000),forecast);
+     if(document.getElementById('mercato-live').open)plot(sorted.filter(t=>t.time>=last.time-120000),forecast);
    }
    mode='Connessione';connect();fetchTrades();timer=setInterval(refresh,1000);
  }

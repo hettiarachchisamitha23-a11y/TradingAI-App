@@ -60,7 +60,7 @@
     const box=byId('research-result'),newsbox=byId('research-news');box.textContent='Analisi cloud in caricamento…';
     const getResearch=async p=>{const r=await fetch(researchBase+p+qs,{signal:AbortSignal.timeout(10000),cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
     const [a,n]=await Promise.allSettled([getResearch('/analysis'),getResearch('/news')]);
-    if(g!==overlayEpoch||!dialog.open||!marketSeries)return;
+    if(g!==overlayEpoch||dialog.hidden||!marketSeries)return;
     if(a.status==='fulfilled'&&a.value.status==='OK'){
       const d=a.value,p=dir===1?d.long:d.short;
       const sameSource=priceSource==='Kraken',matchesClose=d.lastClosed===candles.at(-1)?.time+step(),usable=sameSource&&matchesClose&&!d.stale;
@@ -104,16 +104,20 @@
     const box=byId('sim-result'),last=candles.at(-1),worker=new Worker('./fan-worker.js?v=1');simulationWorker=worker;
     scenarioLines=colors.map((color,i)=>chart.addLineSeries({color,lineWidth:i===2?2:1,lineStyle:i===2?0:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));
     box.textContent='Inizializzazione 5.000 percorsi…';
-    function tick(){if(!ready||busy||document.hidden||!dialog.open)return;const t0=last.time+step(),f=(Date.now()/1000-t0)/step();if(f>=1){box.textContent='Attesa nuova candela chiusa; simulazione sospesa.';return;}const actual=priceSource==='Kraken'&&openBar?.time===t0&&Date.now()-lastTradeTime<60000;const price=actual?openBar.close:last.close;if(!actual&&f>.98)return;busy=true;worker.postMessage({type:'tick',price,f:actual?f:.02,K:Number(byId('sim-visible').value)||80});}
+    function tick(){if(!ready||busy||document.hidden||dialog.hidden)return;const t0=last.time+step(),f=(Date.now()/1000-t0)/step();if(f>=1){box.textContent='Attesa nuova candela chiusa; simulazione sospesa.';return;}const actual=priceSource==='Kraken'&&openBar?.time===t0&&Date.now()-lastTradeTime<60000;const price=actual?openBar.close:last.close;if(!actual&&f>.98)return;busy=true;worker.postMessage({type:'tick',price,f:actual?f:.02,K:Number(byId('sim-visible').value)||10});}
     worker.onerror=()=>{busy=false;ready=false;box.textContent='Simulazione non disponibile.';};
-    worker.onmessage=({data})=>{if(simulationWorker!==worker)return;if(data.type==='ready'){ready=true;tick();return;}busy=false;if(data.type==='error'){box.textContent=data.error;return;}fan=data;const t0=last.time+step();renderTrajectories(data,t0,step());if(!worker._shown){worker._shown=true;const li=historyLength-1+(openBar?1:0);chart.timeScale().setVisibleLogicalRange({from:Math.max(0,li-48),to:li+horizon+2});}box.textContent='5.000 percorsi · '+data.shown+' visibili · Target prima dello stop '+pc(data.pTarget)+' · Stop prima del target '+pc(data.pStop)+' · Nessuno '+pc(data.pNeither)+' · compatibilità '+pc(data.ess)+' · Stima di modello, non previsione garantita.'+(priceSource==='Kraken'&&Date.now()-lastTradeTime<60000?' · LIVE Kraken':' · base: ultima chiusura, non live');};
+    worker.onmessage=({data})=>{if(simulationWorker!==worker)return;if(data.type==='ready'){ready=true;tick();return;}busy=false;if(data.type==='error'){box.textContent=data.error;return;}fan=data;const t0=last.time+step();renderTrajectories(data,t0,step());if(!worker._shown){worker._shown=true;const li=historyLength-1+(openBar?1:0);chart.timeScale().setVisibleLogicalRange({from:Math.max(0,li-48),to:li+horizon+2});}byId('visible-path-label').textContent=data.shown+' traiettorie visibili';box.textContent='5.000 percorsi · '+data.shown+' visibili · Target prima dello stop '+pc(data.pTarget)+' · Stop prima del target '+pc(data.pStop)+' · Nessuno '+pc(data.pNeither)+' · compatibilità '+pc(data.ess)+' · Stima di modello, non previsione garantita.'+(priceSource==='Kraken'&&Date.now()-lastTradeTime<60000?' · LIVE Kraken':' · base: ultima chiusura, non live');};
     worker.postMessage({type:'init',closes:candles.map(p=>p.close),horizon,direction,stop,target,seed:last.time});
     fanTimer=setInterval(tick,1000);refreshResearch();
   }
   if(byId('sim-run')){
     byId('sim-run').onclick=simulatePrice;
+    const more=byId('sim-more'),count=byId('sim-visible'),extra=byId('sim-extra-count'),caption=byId('visible-path-label');
+    const syncCount=()=>{caption.textContent=count.value+' traiettorie richieste';};
+    more.onclick=()=>{const show=extra.hidden;extra.hidden=!show;more.setAttribute('aria-expanded',String(show));more.textContent=show?'Torna a 10 simulazioni':'Mostra più simulazioni';if(show&&count.value==='10')count.value='40';if(!show)count.value='10';syncCount();};
+    count.onchange=syncCount;
     byId('sim-bands').onchange=()=>scenarioLines.forEach(s=>s.applyOptions({visible:byId('sim-bands').checked}));
-    for(const id of ['sim-direction','sim-horizon','sim-stop','sim-target','sim-visible'])byId(id).onchange=simulatePrice;
+    for(const id of ['sim-direction','sim-horizon','sim-stop','sim-target'])byId(id).onchange=simulatePrice;
   }
   function loadLibrary(){
     if(window.LightweightCharts) return Promise.resolve();
@@ -158,7 +162,7 @@
     }
   }
   function showTrade({detail:trade}){
-    if(!dialog.open||mode.value==='equity'||!marketSeries||trade.pair!==symbol.value.replace('-','/'))return;
+    if(dialog.hidden||mode.value==='equity'||!marketSeries||trade.pair!==symbol.value.replace('-','/'))return;
     const label=byId('chart-live-price');
     if(Date.now()-trade.time>60000){label.textContent='In attesa di scambi recenti';return;}
     if(trade.time===lastTradeTime&&openBar?.close===trade.value)return;
@@ -195,7 +199,7 @@
     try{
       const history=token?get('/analytics/decisions',token).catch(()=>null):Promise.resolve(null);
       const [raw,events]=await Promise.all([equity?get('/analytics/equity',token):priceHistory(pair,interval.value),history,loadLibrary()]);
-      if(generation!==version||!dialog.open||token!==(cloudConnected?cloudToken:''))return;
+      if(generation!==version||dialog.hidden||token!==(cloudConnected?cloudToken:''))return;
       init();priceSource=raw.source||'';
       const points=equity?raw.points.map(p=>({time:p.ts/1000,v18:p.v18,v24:p.v24})):
         raw.data.map(b=>({time:Math.floor((Number.isFinite(+b.start)?+b.start:Date.parse(b.start))/1000),open:+b.open,high:+b.high,low:+b.low,close:+b.close})).sort((a,b)=>a.time-b.time);
@@ -231,12 +235,10 @@
       status.textContent=(equity?'Ultima rilevazione ':raw.source+' · '+interval.selectedOptions[0].text+' · Ultima candela chiusa alle ')+fullDate.format((last+(equity?0:step()))*1000)+' · '+(!token?'Collega Cloud LAB per vedere le operazioni.':!events?'Registro operazioni non disponibile.':count+' operazioni nello storico visibile.');
     }catch(error){if(generation===version)status.textContent='Grafico non disponibile · '+error.message;}
   }
-  byId('open-market-chart').onclick=()=>{dialog.showModal();draw();};
-  byId('close-market-chart').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{version++;clearOverlay();if(byId('sim-run'))clearSimulation();if(chart)chart.remove();chart=null;series=[];selectedEvents.clear();detail.textContent='';});
   mode.onchange=symbol.onchange=interval.onchange=draw;
   byId('research-toggle').onchange=refreshResearch;
   byId('chart-reset').onclick=()=>chart?.timeScale().fitContent();
   byId('chart-reload').onclick=draw;
-  setInterval(()=>{if(dialog.open&&session!==(cloudConnected?cloudToken:''))draw();},1000);
+  setInterval(()=>{if(!document.hidden&&!dialog.hidden&&session!==(cloudConnected?cloudToken:''))draw();},1000);
+  draw();
 })();

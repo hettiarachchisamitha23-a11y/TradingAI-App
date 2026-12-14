@@ -25,18 +25,9 @@
       <p class="muted" id="equity-status" aria-live="polite">Collega Cloud LAB per visualizzare le ultime 24 ore.</p>
       <canvas hidden id="equity-chart" style="width:100%;height:220px" role="img" aria-label="Andamento in euro di V18, V24 e benchmark Bitcoin"></canvas>
       <p id="equity-values" class="small"></p>
-    <div id="mercato-live" style="margin-top:1.25rem">
-      <div class="section-head"><h3>Scambi e simulazioni LIVE</h3><label>Coppia live <select id="tick-pair"><option>BTC/EUR</option><option>ETH/EUR</option><option>SOL/EUR</option></select></label></div>
-      <strong id="tick-price">—</strong><p id="tick-status" class="small muted">Connessione a Kraken…</p>
-      <canvas id="tick-plot" style="width:100%;height:190px" role="img" aria-label="Scambi Kraken degli ultimi due minuti e 5000 scenari a quindici minuti"></canvas>
-      <p id="tick-range">In attesa dello storico.</p>
-      <p class="small muted">5.000 scenari: ogni minuto si mantengono quelli compatibili con il prezzo osservato e si sostituiscono quelli scartati. Verde/rosso = rialzo/ribasso oltre costo ipotizzato, blu = entro i costi. Aggiornamento ogni secondo a pagina visibile.</p>
-      <details open><summary>Simulazioni cloud continue · 1, 5, 15 minuti</summary><div id="sequential-cloud" class="small muted" aria-live="polite">In attesa del primo ciclo cloud.</div><p class="small muted">Fonte cloud Revolut X, grafico live Kraken. Modelli separati, non ordini.</p></details><details><summary>Ultimi otto scambi</summary><p id="tick-tape" class="small"></p></details>
-    </div>
 
-      <button id="open-market-chart" class="button" type="button">Apri grafico interattivo</button>
-      <dialog id="market-dialog" aria-labelledby="market-chart-title" style="background:#111821;color:#e5edf6;border:1px solid #475767;border-radius:12px;width:min(960px,96vw);max-width:96vw;max-height:94dvh;padding:16px;box-sizing:border-box">
-        <div class="section-head"><h2 id="market-chart-title">Grafico interattivo</h2><button type="button" class="button secondary-button" id="close-market-chart">Chiudi</button></div>
+      <section id="market-dialog" aria-labelledby="market-chart-title" style="margin-top:1.25rem;min-width:0;width:100%;border-top:1px solid #475767;padding-top:16px">
+        <div class="section-head"><h2 id="market-chart-title">Grafico interattivo</h2></div>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
           <label>Grafico <select id="chart-mode"><option value="price">Prezzo</option><option value="equity">Portafogli V18 e V24</option></select></label>
           <label>Intervallo <select id="chart-interval"><option value="15">15 minuti</option><option value="60">1 ora</option><option value="240" selected>4 ore</option></select></label>
@@ -46,7 +37,8 @@
         </div>
         <p id="chart-message" class="small muted" aria-live="polite"></p>
         <p class="small muted" id="chart-live-price"></p>
-          <div id="interactive-plot" style="height:clamp(225px,50dvh,520px);width:100%"></div>
+          <div id="interactive-plot" style="height:clamp(280px,52dvh,520px);width:100%;min-width:0"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px"><span class="small" id="visible-path-label">10 traiettorie visibili</span><button type="button" id="sim-more" class="button secondary-button" aria-expanded="false" aria-controls="sim-extra-count">Mostra più simulazioni</button><label id="sim-extra-count" hidden>Quantità <select id="sim-visible"><option value="10" selected>10</option><option value="20">20</option><option value="40">40</option><option value="80">80</option><option value="120">120</option><option value="400">400</option></select></label></div>
         <p class="small muted">Trascina per scorrere. Usa due dita o la rotella per lo zoom. Tocca una freccia per leggere l’operazione.</p>
         <fieldset id="sim-controls" style="border:1px solid #475767;border-radius:10px;padding:12px;margin:12px 0">
           <legend>Simulazione del prezzo</legend>
@@ -57,9 +49,9 @@
             <label>Target (%) <input id="sim-target" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
             <button type="button" class="button" id="sim-run" disabled>Ricalcola 5.000 percorsi</button>
           </div>
-          <p class="small muted">Traiettorie a zig-zag: ogni linea rappresenta un singolo scenario, a partire dal prezzo osservato. Verde = target prima, rosso = stop prima, blu = nessuno. 5.000 calcolati; 40–120 mostrati per fluidità. Aggiornamento automatico con scambi recenti Kraken. Le bande sono facoltative.</p>
+          <p class="small muted">Traiettorie a zig-zag: ogni linea rappresenta un singolo scenario, a partire dal prezzo osservato. Verde = target prima, rosso = stop prima, blu = nessuno. 5.000 calcolati; solo 10 mostrati normalmente. Usa il pulsante sopra per aumentare il numero. Aggiornamento automatico con scambi recenti Kraken. Le bande sono facoltative.</p>
           <p id="sim-result" aria-live="polite"></p>
-          <label>Percorsi visibili <select id="sim-visible"><option value="40">40</option><option value="80" selected>80</option><option value="120">120</option></select></label>
+          
           <label><input id="sim-bands" type="checkbox"> Mostra anche bande P5–P95</label>
           <label><input id="research-toggle" type="checkbox" checked> Figure e livelli cloud</label>
           <p id="research-result" class="small" aria-live="polite"></p>
@@ -68,7 +60,16 @@
         </fieldset>
         <p id="chart-detail" aria-live="polite"></p>
         <small><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Grafici con TradingView Lightweight Charts™</a></small>
-      </dialog>
+      </section>
+      <details id="mercato-live" style="margin-top:1.25rem"><summary class="small" style="cursor:pointer">Dettagli LIVE e simulazioni cloud</summary><div style="padding-top:12px">
+      <div class="section-head"><h3>Scambi e simulazioni LIVE</h3><label>Coppia live <select id="tick-pair"><option>BTC/EUR</option><option>ETH/EUR</option><option>SOL/EUR</option></select></label></div>
+      <strong id="tick-price">—</strong><p id="tick-status" class="small muted">Connessione a Kraken…</p>
+      <canvas id="tick-plot" style="width:100%;height:190px" role="img" aria-label="Scambi Kraken degli ultimi due minuti e 5000 scenari a quindici minuti"></canvas>
+      <p id="tick-range">In attesa dello storico.</p>
+      <p class="small muted">5.000 scenari: ogni minuto si mantengono quelli compatibili con il prezzo osservato e si sostituiscono quelli scartati. Verde/rosso = rialzo/ribasso oltre costo ipotizzato, blu = entro i costi. Aggiornamento ogni secondo a pagina visibile.</p>
+      <details><summary>Simulazioni cloud continue · 1, 5, 15 minuti</summary><div id="sequential-cloud" class="small muted" aria-live="polite">In attesa del primo ciclo cloud.</div><p class="small muted">Fonte cloud Revolut X, grafico live Kraken. Modelli separati, non ordini.</p></details><details><summary>Ultimi otto scambi</summary><p id="tick-tape" class="small"></p></details>
+    </div></details>
+
     </section>
     <section class="panel" id="v24-confronto">
       <h2>V24 a confronto</h2>
@@ -255,7 +256,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=8" defer></script>
+<script src="./interactive-chart.js?v=9" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);
@@ -308,6 +309,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('resize',paint);setInterval(refresh,2000);refresh();
 });
 </script>
-<script src="./live-market.js?v=4" defer></script>
+<script src="./live-market.js?v=5" defer></script>
 </body>
 </html>

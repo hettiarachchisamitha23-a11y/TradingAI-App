@@ -240,5 +240,38 @@
   byId('chart-reset').onclick=()=>chart?.timeScale().fitContent();
   byId('chart-reload').onclick=draw;
   setInterval(()=>{if(!document.hidden&&!dialog.hidden&&session!==(cloudConnected?cloudToken:''))draw();},1000);
+
+  // Separate experimental geometry model; never affects order or chart control logic.
+  const geometryLab=byId('geometry-lab'),geometryBox=byId('geometry-summary');
+  let geometryRequest=0,geometryBusy=false;
+  const eventNames={BOUNCE_SUPPORT:'Rimbalzo sul supporto',REJECT_RESISTANCE:'Rifiuto della resistenza',BREAK_DOWN:'Rottura ribassista',BREAK_UP:'Rottura rialzista',FALSE_BREAK_DOWN:'Falsa rottura ribassista',FALSE_BREAK_UP:'Falsa rottura rialzista',SIDEWAYS:'Laterale',BOTH_SIDES:'Entrambi i livelli superati',OTHER:'Altro'};
+  const geoPct=x=>Number.isFinite(x)?(100*x).toFixed(2)+'%':'—';
+  function geoText(text){const p=document.createElement('p');p.textContent=text;geometryBox.append(p);}
+  async function loadGeometry(){
+    if(!geometryLab.open||document.hidden||geometryBusy||mode.value==='equity')return;
+    const pair=symbol.value,request=++geometryRequest;geometryBusy=true;
+    try{
+      const response=await fetch('https://tradingai-sequential.hettiarachchisamitha23.workers.dev/geometry?symbol='+encodeURIComponent(pair),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const x=await response.json();if(request!==geometryRequest||symbol.value!==pair||!geometryLab.open)return;
+      geometryBox.replaceChildren();
+      if(x.status!=='OK'){geoText('In attesa di storico sufficiente: '+(x.peers||0)+' analoghi.');return;}
+      geoText(pair+' · '+(x.stale?'dato non recente':'ciclo '+fullDate.format(x.observedAt))+' · '+x.n.toLocaleString('it-IT')+' scenari ricampionati da '+x.uniqueAnalogs+' analoghi storici non sovrapposti (effettivi '+x.effectiveAnalogs.toFixed(1)+').');
+      geoText('Contesto '+x.context.regime+' / '+x.context.style+' · supporto storico '+euros.format(x.context.support)+' · resistenza '+euros.format(x.context.resistance)+' · 15m/1h/4h.');
+      for(const h of x.horizons){
+        const label=document.createElement('strong');label.textContent=h.minutes+' min · '+euros.format(h.median)+' (mediana)';geometryBox.append(label);
+        geoText('Banda 90%: '+euros.format(h.p05)+' – '+euros.format(h.p95)+' · LONG oltre costo '+geoPct(h.pLongAfterCost)+' · SHORT '+geoPct(h.pShortAfterCost)+' · media netta stimata LONG '+geoPct(h.meanLongNet)+' / SHORT '+geoPct(h.meanShortNet)+' / WAIT 0%.');
+        geoText('Esiti negli analoghi: '+Object.entries(h.events).sort((a,b)=>b[1]-a[1]).map(([k,p])=>(eventNames[k]||k)+' '+geoPct(p)).join(' · '));
+        geoText('Peso direzionale '+geoPct(h.weight)+' · '+h.learningSamples+' verifiche non sovrapposte maturate (minimo 30 per adattamento).');
+      }
+      if(!x.validation?.length)geoText('Verifica prospettica in corso: nessuna conclusione disponibile.');
+      for(const v of x.validation||[])geoText('Verifica '+v.horizon+'m · '+v.n+' esiti · errore medio log '+geoPct(v.mae)+' vs invariato '+geoPct(v.naiveMae)+(v.originalMae==null?'':' vs Sequential '+geoPct(v.originalMae))+' · copertura '+geoPct(v.coverage));
+      geoText('Modello esplorativo: storico Kraken, prezzo osservato Revolut X. Le frequenze degli analoghi non sono probabilità calibrate e non attivano ordini.');
+    }catch(e){if(request===geometryRequest)geometryBox.textContent='Analisi geometrica cloud non ancora disponibile ('+e.message+').';}
+    finally{geometryBusy=false;}
+  }
+  geometryLab.addEventListener('toggle',loadGeometry);
+  symbol.addEventListener('change',()=>{geometryRequest++;geometryBox.textContent='Cambio coppia…';loadGeometry();});
+  setInterval(loadGeometry,30000);
   draw();
 })();

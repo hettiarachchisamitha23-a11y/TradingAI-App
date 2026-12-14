@@ -56,6 +56,7 @@
           <label><input id="research-toggle" type="checkbox" checked> Figure e livelli cloud</label>
           <p id="research-result" class="small" aria-live="polite"></p>
           <p id="wick-zones" class="small muted"></p>
+          <details id="geometry-lab"><summary>Simulazioni con geometria e storico · ricerca cloud</summary><div id="geometry-summary" class="small muted" aria-live="polite">Apri per consultare il modello sperimentale.</div></details>
           <details><summary>Notizie e rischio informativo</summary><div id="research-news" class="small"></div></details>
         </fieldset>
         <p id="chart-detail" aria-live="polite"></p>
@@ -256,7 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=9" defer></script>
+<script src="./interactive-chart.js?v=10" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);

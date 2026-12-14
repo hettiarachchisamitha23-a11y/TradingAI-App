@@ -57,10 +57,13 @@
             <label>Target (%) <input id="sim-target" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
             <button type="button" class="button" id="sim-run" disabled>Ricalcola 5.000 percorsi</button>
           </div>
-          <p class="small muted">Ventaglio probabilistico: verde = target prima, rosso = stop prima, blu = nessuno. Bande P5–P95. Aggiornamento automatico con scambi recenti Kraken; simulazione illustrativa, non segnali certi.</p>
+          <p class="small muted">Traiettorie a zig-zag: ogni linea rappresenta un singolo scenario, a partire dal prezzo osservato. Verde = target prima, rosso = stop prima, blu = nessuno. 5.000 calcolati; 40–120 mostrati per fluidità. Aggiornamento automatico con scambi recenti Kraken. Le bande sono facoltative.</p>
           <p id="sim-result" aria-live="polite"></p>
+          <label>Percorsi visibili <select id="sim-visible"><option value="40">40</option><option value="80" selected>80</option><option value="120">120</option></select></label>
+          <label><input id="sim-bands" type="checkbox"> Mostra anche bande P5–P95</label>
           <label><input id="research-toggle" type="checkbox" checked> Figure e livelli cloud</label>
           <p id="research-result" class="small" aria-live="polite"></p>
+          <p id="wick-zones" class="small muted"></p>
           <details><summary>Notizie e rischio informativo</summary><div id="research-news" class="small"></div></details>
         </fieldset>
         <p id="chart-detail" aria-live="polite"></p>
@@ -252,7 +255,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=7" defer></script>
+<script src="./interactive-chart.js?v=8" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);

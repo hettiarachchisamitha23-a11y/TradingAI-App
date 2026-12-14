@@ -52,29 +52,113 @@
     }
     byId('wick-zones').textContent=zones.length?'Zone da ombre confermate: '+zones.map(z=>(z.kind==='S'?'Supporto ':'Resistenza ')+fmt(z.lo)+'–'+fmt(z.hi)+' € ('+z.touches.length+' tocchi)').join(' · '):'Nessuna zona ripetuta confermata nel campione recente.';
   }
-  function clearOverlay(){overlayEpoch++;if(marketSeries)for(const l of overlayLines)try{marketSeries.removePriceLine(l);}catch{}if(chart)for(const s of overlaySeries)try{chart.removeSeries(s);}catch{}overlayLines=[];overlaySeries=[];byId('research-result').textContent='';byId('research-news').replaceChildren();byId('wick-zones').textContent='';}
+// Same closed-bar geometry detector as TradingAI Research, plus exact pattern anchors.
+  const DASH_COST=.003;
+  function atr(c,n=14){let s=0,k=0;for(let i=Math.max(1,c.length-n);i<c.length;i++){s+=Math.max(c[i].h-c[i].l,Math.abs(c[i].h-c[i-1].c),Math.abs(c[i].l-c[i-1].c));k++;}return s/k;}
+// pivot confermati: servono k candele DOPO, quindi nessun look-ahead
+function pivots(c,k=3){const P=[];for(let i=k;i<c.length-k;i++){let hi=1,lo=1;for(let j=i-k;j<=i+k;j++){if(j===i)continue;if(c[j].h>=c[i].h)hi=0;if(c[j].l<=c[i].l)lo=0;}if(hi)P.push({i,t:c[i].t,p:c[i].h,type:'H'});if(lo)P.push({i,t:c[i].t,p:c[i].l,type:'L'});}return P;}
+function levels(P,tol){const L=[];for(const x of [...P].sort((a,b)=>a.p-b.p)){const g=L.at(-1);if(g&&x.p-g.pts[0].p<=tol){g.pts.push(x);g.top=x.p;}else L.push({pts:[x],top:x.p});}return L.filter(g=>g.pts.length>=2).map(g=>({price:g.pts.reduce((a,x)=>a+x.p,0)/g.pts.length,touches:g.pts.length}));}
+function fit(pts){const n=pts.length,mx=pts.reduce((a,p)=>a+p.i,0)/n,my=pts.reduce((a,p)=>a+p.p,0)/n;let sxx=0,sxy=0;for(const p of pts){sxx+=(p.i-mx)**2;sxy+=(p.i-mx)*(p.p-my);}const a=sxx?sxy/sxx:0;return{a,b:my-a*mx};}
+function detect(c){
+ if(c.length<50||!(atr(c)>0))return{atr:0,levels:[],lines:[],patterns:[],fib:[],fibDir:''};
+ const a=atr(c),n=c.length-1,last=c[n],P=pivots(c,3),H=P.filter(x=>x.type==='H').slice(-3),Lw=P.filter(x=>x.type==='L').slice(-3),pats=[],lines=[];
+ const dt=c[1].t-c[0].t,ext=n+10,tAt=i=>c[Math.min(i,n)].t+Math.max(0,i-n)*dt;
+ const lv=levels(P.slice(-14),.5*a);
+ let U=null,Lo=null,sU=0,sL=0;
+ if(H.length>=2){U=fit(H);sU=U.a/a;lines.push({kind:'U',t1:H[0].t,p1:U.a*H[0].i+U.b,t2:tAt(ext),p2:U.a*ext+U.b});}
+ if(Lw.length>=2){Lo=fit(Lw);sL=Lo.a/a;lines.push({kind:'L',t1:Lw[0].t,p1:Lo.a*Lw[0].i+Lo.b,t2:tAt(ext),p2:Lo.a*ext+Lo.b});}
+ if(U&&Lo&&n-Math.min(H[0].i,Lw[0].i)>=15){
+  const e=.03,fu=Math.abs(sU)<e,fl=Math.abs(sL)<e,conv=(sU-sL)<-e,i0=Math.min(H[0].i,Lw[0].i),hgt=Math.abs((U.a*i0+U.b)-(Lo.a*i0+Lo.b));
+  if(fu&&fl)pats.push({name:'Range',bias:0});
+  else if(fu&&sL>e)pats.push({name:'Triangolo ascendente',bias:1,target:last.c+hgt});
+  else if(fl&&sU<-e)pats.push({name:'Triangolo discendente',bias:-1,target:last.c-hgt});
+  else if(sU<-e&&sL>e)pats.push({name:'Triangolo simmetrico',bias:0});
+  else if(sU>e&&sL>e&&conv)pats.push({name:'Cuneo ascendente (ribassista)',bias:-1,target:last.c-hgt});
+  else if(sU<-e&&sL<-e&&conv)pats.push({name:'Cuneo discendente (rialzista)',bias:1,target:last.c+hgt});
+  else if(sU>e&&sL>e&&Math.abs(sU-sL)<=e)pats.push({name:'Canale rialzista',bias:1});
+  else if(sU<-e&&sL<-e&&Math.abs(sU-sL)<=e)pats.push({name:'Canale ribassista',bias:-1});
+ }
+ const sw=(A,s)=>{ // s=+1 massimi, s=-1 minimi
+  const extreme=(x,y)=>c.slice(x,y+1).reduce((a,b)=>s>0?(b.l<a.l?b:a):(b.h>a.h?b:a));const ex=(x,y)=>{const k=extreme(x,y);return s>0?k.l:k.h;};const anchor=x=>({time:x.t,value:x.p});const valley=(x,y)=>{const k=extreme(x,y);return {time:k.t,value:s>0?k.l:k.h};};
+  if(A.length>=2){const [x,y]=A.slice(-2),v=ex(x.i,y.i);
+   if(Math.abs(x.p-y.p)<.6*a&&Math.abs(x.p-v)>1.5*a&&n-y.i<=15)pats.push({name:s>0?'Doppio massimo':'Doppio minimo',bias:-s,neckline:v,target:v-s*Math.abs(x.p-v),anchors:[anchor(x),valley(x.i,y.i),anchor(y)]});}
+  if(A.length>=3){const [l,h,r]=A.slice(-3),nk=(ex(l.i,h.i)+ex(h.i,r.i))/2;
+   if(s*(h.p-l.p)>.5*a&&s*(h.p-r.p)>.5*a&&Math.abs(l.p-r.p)<.8*a&&n-r.i<=15)pats.push({name:s>0?'Testa e spalle':'Testa e spalle inverso',bias:-s,neckline:nk,target:nk-s*Math.abs(h.p-nk),anchors:[anchor(l),valley(l.i,h.i),anchor(h),valley(h.i,r.i),anchor(r)]});}
+ };
+ sw(H,1);sw(Lw,-1);
+ const w=c.slice(-100),hi=w.reduce((m,k)=>k.h>m.h?k:m),lo=w.reduce((m,k)=>k.l<m.l?k:m),up=lo.t<hi.t;
+ const fib=[.236,.382,.5,.618,.786].map(r=>({r,price:up?hi.h-(hi.h-lo.l)*r:lo.l+(hi.h-lo.l)*r}));
+ return{atr:a,levels:lv,lines,patterns:pats,fib,fibDir:up?'RIALZO':'RIBASSO',pivots:[...H,...Lw].sort((a,b)=>a.t-b.t)};
+}
+function plan(c,dir){
+ const d=detect(c),a=d.atr,last=c.at(-1).c;if(!(a>0)||c.length<50)return null;
+ const byDist=(x,y)=>Math.abs(x.price-last)-Math.abs(y.price-last);
+ const sup=d.levels.filter(l=>dir*(last-l.price)>.5*a).sort(byDist),tg=d.levels.filter(l=>dir*(l.price-last)>.5*a).sort(byDist);
+ let stop=sup[0]?sup[0].price-dir*.25*a:last-dir*2*a;
+ stop=last-dir*Math.min(3.5*a,Math.max(1.5*a,Math.abs(last-stop)));
+ const risk=Math.abs(last-stop),pt=d.patterns.find(p=>p.bias===dir&&p.target&&dir*(p.target-last)>1.5*risk);
+ const tp=pt?pt.target:(tg.find(l=>Math.abs(l.price-last)>=1.5*risk)?.price??last+dir*2*risk);
+ if(!(stop>0&&tp>0&&dir*(tp-last)>0&&dir*(last-stop)>0))return null;
+ const rr=Math.abs(tp-last)/risk,sm=n=>c.slice(-n).reduce((s,k)=>s+k.c,0)/n,reasons=[];let score=0;
+ if(pt){score++;reasons.push(pt.name+' a favore');}
+ if(Math.sign(sm(20)-sm(50))===dir){score++;reasons.push('Trend (media 20 vs 50) a favore');}
+ if(sup[0]&&Math.abs(last-sup[0].price)<2*a){score++;reasons.push('Vicino a un livello che protegge lo stop');}
+ if(rr>=1.5){score++;reasons.push('Rapporto rischio/rendimento >= 1,5');}
+ const costOk=Math.abs(tp-last)/last>3*DASH_COST;if(costOk){score++;reasons.push('Il target copre i costi con margine');}
+ return{dir,entry:last,stop,tp,rr,risk,riskPct:risk/last,targetPct:Math.abs(tp-last)/last,costOk,score,maxScore:5,reasons};
+}
+
+
+  function localGeometry(rows,dir){const c=rows.slice(-200).map(x=>({t:x.time,o:x.open,h:x.high,l:x.low,c:x.close}));return {det:detect(c),plan:plan(c,dir)};}
+  function uniquePoints(points){return [...new Map(points.filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.value)&&p.value>0).map(p=>[p.time,p])).values()].sort((a,b)=>a.time-b.time);}
+  function geoLine(points,color,width=2,style=0,label=''){
+    const a=uniquePoints(points);if(a.length<2)return;
+    const s=chart.addLineSeries({color,lineWidth:width,lineStyle:style,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null});
+    overlaySeries.push(s);s.setData(a);
+    if(label)s.setMarkers([{time:a.at(-1).time,position:'inBar',color,shape:'circle',size:.7,text:label}]);
+  }
+  function drawLocalGeometry(){
+    const box=byId('research-result'),badge=byId('geometry-badge');
+    if(candles.length<50){badge.textContent='Storico insufficiente per le figure';return;}
+    const {det:d,plan:p}=localGeometry(candles,Number(byId('sim-direction').value)),last=candles.at(-1),end=last.time+step()*3;
+    const level=(price,title,color,style=2)=>{if(Number.isFinite(price)&&price>0)overlayLines.push(marketSeries.createPriceLine({price,title,color,lineWidth:1,lineStyle:style,axisLabelVisible:true}));};
+    const zones=wickZones(candles);
+    d.levels.slice(0,4).forEach(x=>{if(!zones.some(z=>x.price>=z.lo-d.atr*.25&&x.price<=z.hi+d.atr*.25))level(x.price,x.price>last.close?'R':'S','#91a3ba');});
+    if(byId('geo-fib').checked)d.fib.forEach(x=>level(x.price,'Fib '+x.r,'#8e78bf'));
+    if(byId('geo-plan').checked&&p){level(p.stop,'SL analisi','#eb7784');level(p.tp,'TP analisi','#51d8a4');}
+    const at=(l,t)=>l.p1+(l.p2-l.p1)*(t-l.t1)/(l.t2-l.t1);
+    let commonEnd=end;
+    const U=d.lines.find(x=>x.kind==='U'),L=d.lines.find(x=>x.kind==='L');
+    if(U&&L){const gap=at(U,last.time)-at(L,last.time),next=at(U,end)-at(L,end);if(gap>0&&next<0)commonEnd=last.time+Math.floor((end-last.time)*gap/(gap-next)/step())*step();else if(gap<=0)commonEnd=last.time;}
+    for(const l of d.lines){
+      const t2=Math.min(commonEnd,l.t2);if(t2>l.t1)geoLine([{time:l.t1,value:l.p1},{time:t2,value:at(l,t2)}],l.kind==='U'?'#f0b879':'#78d8e0',2,0);
+    }
+    const names=[];
+    for(const pattern of d.patterns){
+      const color=pattern.bias>0?'#62dca5':pattern.bias<0?'#f08a99':'#e0c47b';
+      let confirmed=false;
+      if(Number.isFinite(pattern.neckline)){
+        confirmed=pattern.bias*(last.close-pattern.neckline)>d.atr*.1;
+        if(pattern.anchors?.length){geoLine(pattern.anchors,color,3,0,pattern.name);const first=pattern.anchors[0].time;geoLine([{time:first,value:pattern.neckline},{time:end,value:pattern.neckline}],color,1,2,'Neckline');}
+        if(confirmed&&byId('geo-plan').checked&&pattern.target>0)level(pattern.target,'Target figura',color);
+      }else if(U&&L){confirmed=last.close>at(U,last.time)+d.atr*.1||last.close<at(L,last.time)-d.atr*.1;}
+      names.push(pattern.name+(confirmed?' · rottura osservata':' · da confermare'));
+    }
+    // Historical anchor markers on the actual highs/lows used by the detector.
+    const piv=uniquePoints((d.pivots||[]).map(x=>({time:x.t,value:x.p})));
+    if(piv.length){const a=chart.addLineSeries({color:'#e4c380',lineVisible:false,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>null});overlaySeries.push(a);a.setData(piv);a.setMarkers(piv.map(x=>({time:x.time,position:'inBar',color:'#e4c380',shape:'circle',size:.6,text:''})));}
+    badge.textContent=names.length?names.join(' | '):'Trendline e livelli · nessuna figura classificata';
+    box.textContent='Geometria su candele chiuse del grafico · '+(names.join(' | ')||'Nessuna figura classificata')+(p?' · SL '+euros.format(p.stop)+' · TP '+euros.format(p.tp)+' · R/R '+p.rr.toFixed(2):'')+' · Le rotture osservate non garantiscono la continuazione.';
+  }
+  function clearOverlay(){overlayEpoch++;if(marketSeries)for(const l of overlayLines)try{marketSeries.removePriceLine(l);}catch{}if(chart)for(const s of overlaySeries)try{chart.removeSeries(s);}catch{}overlayLines=[];overlaySeries=[];byId('research-result').textContent='';byId('research-news').replaceChildren();byId('wick-zones').textContent='';byId('geometry-badge').textContent='';}
   async function refreshResearch(){
-    clearOverlay();if(!chart||!marketSeries||!byId('research-toggle').checked)return;
-    drawWickZones();
-    const g=overlayEpoch,pair=symbol.value,iv=interval.value,dir=Number(byId('sim-direction').value),qs='?symbol='+encodeURIComponent(pair)+'&interval='+iv;
-    const box=byId('research-result'),newsbox=byId('research-news');box.textContent='Analisi cloud in caricamento…';
+    clearOverlay();byId('geometry-badge').textContent='';
+    if(!chart||!marketSeries||!byId('research-toggle').checked)return;
+    try{drawWickZones();drawLocalGeometry();}catch(e){byId('research-result').textContent='Geometria non disponibile: '+e.message;}
+    const g=overlayEpoch,qs='?symbol='+encodeURIComponent(symbol.value)+'&interval='+interval.value,newsbox=byId('research-news'),box=byId('research-result');
     const getResearch=async p=>{const r=await fetch(researchBase+p+qs,{signal:AbortSignal.timeout(10000),cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
-    const [a,n]=await Promise.allSettled([getResearch('/analysis'),getResearch('/news')]);
-    if(g!==overlayEpoch||dialog.hidden||!marketSeries)return;
-    if(a.status==='fulfilled'&&a.value.status==='OK'){
-      const d=a.value,p=dir===1?d.long:d.short;
-      const sameSource=priceSource==='Kraken',matchesClose=d.lastClosed===candles.at(-1)?.time+step(),usable=sameSource&&matchesClose&&!d.stale;
-      box.textContent='Cloud · '+d.source+' · '+d.n+' candele · '+(d.det.patterns.map(x=>x.name).join(', ')||'Nessuna figura classificata')+(p?' · SL '+euros.format(p.stop)+' · TP '+euros.format(p.tp)+' · R/R '+p.rr.toFixed(2)+' · Confluenza '+p.score+'/5 (non probabilità)':' · Piano non disponibile')+(usable?'':' · Dati non allineati o meno recenti: livelli non sovrapposti');
-      if(usable){
-        const level=(price,title,color)=>{if(Number.isFinite(price)&&price>0)overlayLines.push(marketSeries.createPriceLine({price,title,color,lineWidth:1,lineStyle:2,axisLabelVisible:true}));};
-        d.det.levels.slice(0,6).forEach(x=>level(x.price,x.price>candles.at(-1).close?'R':'S','#91a3ba'));
-        d.det.fib.forEach(x=>level(x.price,'Fib '+x.r,'#8e78bf'));
-        d.det.lines.forEach(x=>{if(x.t2<=x.t1||!Number.isFinite(x.p1)||!Number.isFinite(x.p2))return;const l=chart.addLineSeries({color:'#d8ba78',lineWidth:1,priceLineVisible:false,lastValueVisible:false});overlaySeries.push(l);l.setData([{time:x.t1,value:x.p1},{time:x.t2,value:x.p2}]);});
-        if(p){level(p.stop,'SL analisi','#eb7784');level(p.tp,'TP analisi','#51d8a4');}
-      }
-      const st=Object.entries(d.stats||{});if(st.length){const div=document.createElement('div');div.className='small muted';div.textContent='Storico esplorativo dopo costi: '+st.map(([k,v])=>k+' n='+v.n+' · '+pc(v.winRate)+' vincenti · media '+pc(v.avgNet)+(v.enough?'':' (campione ridotto)')).join(' | ');box.append(div);}
-    }else box.textContent='Analisi cloud non ancora disponibile per questo intervallo.';
-    if(n.status==='fulfilled'){const x=n.value;const p=document.createElement('p');p.textContent='Notizie GDELT · '+(x.stale?'cache non recente · ':'')+(x.riskFlag?'segnale di rischio':'nessun allarme lessicale')+' · '+x.n+' titoli · solo informativo';newsbox.append(p);const ul=document.createElement('ul');for(const item of (x.items||[]).slice(0,6)){let u;try{u=new URL(item.url);if(!['http:','https:'].includes(u.protocol))continue;}catch{continue;}const li=document.createElement('li'),a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=item.title;li.append(a);ul.append(li);}newsbox.append(ul);}else newsbox.textContent='Notizie in attesa del feed cloud.';
+    getResearch('/analysis').then(d=>{if(g!==overlayEpoch||d.status!=='OK')return;const st=Object.entries(d.stats||{});if(st.length){const div=document.createElement('div');div.className='small muted';div.textContent='Statistiche cloud esplorative: '+st.map(([k,v])=>k+' n='+v.n+' · '+pc(v.winRate)+' vincenti'+(v.enough?'':' (campione ridotto)')).join(' | ');box.append(div);}}).catch(()=>{});
+    getResearch('/news').then(x=>{if(g!==overlayEpoch)return;const p=document.createElement('p');p.textContent='Notizie GDELT · '+(x.stale?'cache non recente · ':'')+(x.riskFlag?'segnale di rischio':'nessun allarme lessicale')+' · '+x.n+' titoli · solo informativo';newsbox.append(p);const ul=document.createElement('ul');for(const item of (x.items||[]).slice(0,6)){let u;try{u=new URL(item.url);if(!['http:','https:'].includes(u.protocol))continue;}catch{continue;}const li=document.createElement('li'),a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=item.title;li.append(a);ul.append(li);}newsbox.append(ul);}).catch(()=>{if(g===overlayEpoch)newsbox.textContent='Notizie in attesa del feed cloud.';});
   }
   // Native chart series use the same pane, scale, scroll and zoom as real candles.
   // The old HTML canvas was offset and had a duplicated first time coordinate.
@@ -99,7 +183,7 @@
   }
   function renderPaths(){ /* The worker recalculates at most once per second. */ }
   function simulatePrice(){
-    clearSimulation();if(!chart||candles.length<61){byId('sim-result').textContent='Servono almeno 61 candele chiuse consecutive.';return;}
+    clearSimulation();if(byId('forecast-model').value==='geometry'&&interval.value==='15'){refreshResearch();loadGeometry();return;}if(!chart||candles.length<61){byId('sim-result').textContent='Servono almeno 61 candele chiuse consecutive.';return;}
     const horizon=Number(byId('sim-horizon').value),direction=Number(byId('sim-direction').value),stop=byId('sim-stop').valueAsNumber/100,target=byId('sim-target').valueAsNumber/100;
     const box=byId('sim-result'),last=candles.at(-1),worker=new Worker('./fan-worker.js?v=1');simulationWorker=worker;
     scenarioLines=colors.map((color,i)=>chart.addLineSeries({color,lineWidth:i===2?2:1,lineStyle:i===2?0:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));
@@ -113,7 +197,7 @@
   if(byId('sim-run')){
     byId('sim-run').onclick=simulatePrice;
     const more=byId('sim-more'),count=byId('sim-visible'),extra=byId('sim-extra-count'),caption=byId('visible-path-label');
-    const syncCount=()=>{caption.textContent=count.value+' traiettorie richieste';};
+    const syncCount=()=>{caption.textContent=count.value+' traiettorie richieste';if(byId('forecast-model').value==='geometry')renderGeometryPaths(geometryData);};
     more.onclick=()=>{const show=extra.hidden;extra.hidden=!show;more.setAttribute('aria-expanded',String(show));more.textContent=show?'Torna a 10 simulazioni':'Mostra più simulazioni';if(show&&count.value==='10')count.value='40';if(!show)count.value='10';syncCount();};
     count.onchange=syncCount;
     byId('sim-bands').onchange=()=>scenarioLines.forEach(s=>s.applyOptions({visible:byId('sim-bands').checked}));
@@ -235,7 +319,10 @@
       status.textContent=(equity?'Ultima rilevazione ':raw.source+' · '+interval.selectedOptions[0].text+' · Ultima candela chiusa alle ')+fullDate.format((last+(equity?0:step()))*1000)+' · '+(!token?'Collega Cloud LAB per vedere le operazioni.':!events?'Registro operazioni non disponibile.':count+' operazioni nello storico visibile.');
     }catch(error){if(generation===version)status.textContent='Grafico non disponibile · '+error.message;}
   }
-  mode.onchange=symbol.onchange=interval.onchange=draw;
+  mode.onchange=symbol.onchange=draw;
+  interval.onchange=()=>{if(interval.value!=='15')byId('forecast-model').value='statistical';draw();};
+  byId('forecast-model').onchange=()=>{if(byId('forecast-model').value==='geometry'&&interval.value!=='15'){interval.value='15';draw();}else simulatePrice();};
+  byId('geo-fib').onchange=byId('geo-plan').onchange=refreshResearch;
   byId('research-toggle').onchange=refreshResearch;
   byId('chart-reset').onclick=()=>chart?.timeScale().fitContent();
   byId('chart-reload').onclick=draw;
@@ -243,17 +330,30 @@
 
   // Separate experimental geometry model; never affects order or chart control logic.
   const geometryLab=byId('geometry-lab'),geometryBox=byId('geometry-summary');
+  let geometryData=null,geometryFittedVersion=-1;
   let geometryRequest=0,geometryBusy=false;
   const eventNames={BOUNCE_SUPPORT:'Rimbalzo sul supporto',REJECT_RESISTANCE:'Rifiuto della resistenza',BREAK_DOWN:'Rottura ribassista',BREAK_UP:'Rottura rialzista',FALSE_BREAK_DOWN:'Falsa rottura ribassista',FALSE_BREAK_UP:'Falsa rottura rialzista',SIDEWAYS:'Laterale',BOTH_SIDES:'Entrambi i livelli superati',OTHER:'Altro'};
   const geoPct=x=>Number.isFinite(x)?(100*x).toFixed(2)+'%':'—';
   function geoText(text){const p=document.createElement('p');p.textContent=text;geometryBox.append(p);}
+  function renderGeometryPaths(x){
+    if(byId('forecast-model').value!=='geometry'||interval.value!=='15'||mode.value==='equity'||!chart||!marketSeries)return;
+    const box=byId('sim-result'),count=Number(byId('sim-visible').value)||10;
+    if(!x||x.symbol!==symbol.value||x.stale||Date.now()-x.observedAt>360000||x.status!=='OK'||!x.paths?.length||!candles.length){for(const s of trajectorySeries)try{chart.removeSeries(s);}catch{}trajectorySeries=[];box.textContent='In attesa di percorsi geometrici cloud recenti.';return;}
+    const baseTime=Math.floor(x.observedAt/900000)*900,paths=x.paths.slice(0,count);
+    while(trajectorySeries.length>paths.length)chart.removeSeries(trajectorySeries.pop());
+    while(trajectorySeries.length<paths.length)trajectorySeries.push(chart.addLineSeries({lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));
+    paths.forEach((p,i)=>{const r=p.at(-1)/p[0]-1;trajectorySeries[i].applyOptions({color:r>x.cost?'rgba(81,216,164,.75)':r<-x.cost?'rgba(235,119,132,.75)':'rgba(117,184,255,.65)'});trajectorySeries[i].setData(p.map((value,j)=>({time:baseTime+j*900,value})));});
+    byId('visible-path-label').textContent=paths.length+' traiettorie visibili';
+    box.textContent='Geometria e storico · 5.000 ricampionamenti da '+x.uniqueAnalogs+' analoghi · '+paths.length+' percorsi distinti visibili · base Revolut X '+euros.format(x.base)+' alle '+fullDate.format(x.observedAt)+' · passi 15m fino a 4h. Tempi allineati visivamente alle candele Kraken, non quotazione identica.';
+    if(geometryFittedVersion!==version){geometryFittedVersion=version;const li=historyLength-1+(openBar?1:0);chart.timeScale().setVisibleLogicalRange({from:Math.max(0,li-48),to:li+19});}
+  }
   async function loadGeometry(){
-    if(!geometryLab.open||document.hidden||geometryBusy||mode.value==='equity')return;
+    if((!geometryLab.open&&byId('forecast-model').value!=='geometry')||document.hidden||geometryBusy||mode.value==='equity')return;
     const pair=symbol.value,request=++geometryRequest;geometryBusy=true;
     try{
       const response=await fetch('https://tradingai-sequential.hettiarachchisamitha23.workers.dev/geometry?symbol='+encodeURIComponent(pair),{cache:'no-store',signal:AbortSignal.timeout(10000)});
       if(!response.ok)throw Error('HTTP '+response.status);
-      const x=await response.json();if(request!==geometryRequest||symbol.value!==pair||!geometryLab.open)return;
+      const x=await response.json();if(request!==geometryRequest||symbol.value!==pair)return;geometryData=x;renderGeometryPaths(x);
       geometryBox.replaceChildren();
       if(x.status!=='OK'){geoText('In attesa di storico sufficiente: '+(x.peers||0)+' analoghi.');return;}
       geoText(pair+' · '+(x.stale?'dato non recente':'ciclo '+fullDate.format(x.observedAt))+' · '+x.n.toLocaleString('it-IT')+' scenari ricampionati da '+x.uniqueAnalogs+' analoghi storici non sovrapposti (effettivi '+x.effectiveAnalogs.toFixed(1)+').');
@@ -267,11 +367,11 @@
       if(!x.validation?.length)geoText('Verifica prospettica in corso: nessuna conclusione disponibile.');
       for(const v of x.validation||[])geoText('Verifica '+v.horizon+'m · '+v.n+' esiti · errore medio log '+geoPct(v.mae)+' vs invariato '+geoPct(v.naiveMae)+(v.originalMae==null?'':' vs Sequential '+geoPct(v.originalMae))+' · copertura '+geoPct(v.coverage));
       geoText('Modello esplorativo: storico Kraken, prezzo osservato Revolut X. Le frequenze degli analoghi non sono probabilità calibrate e non attivano ordini.');
-    }catch(e){if(request===geometryRequest)geometryBox.textContent='Analisi geometrica cloud non ancora disponibile ('+e.message+').';}
+    }catch(e){if(request===geometryRequest){geometryBox.textContent='Analisi geometrica cloud non ancora disponibile ('+e.message+').';renderGeometryPaths(geometryData);}}
     finally{geometryBusy=false;}
   }
   geometryLab.addEventListener('toggle',loadGeometry);
-  symbol.addEventListener('change',()=>{geometryRequest++;geometryBox.textContent='Cambio coppia…';loadGeometry();});
+  symbol.addEventListener('change',()=>{geometryRequest++;geometryData=null;geometryBox.textContent='Cambio coppia…';loadGeometry();});
   setInterval(loadGeometry,30000);
   draw();
 })();

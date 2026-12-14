@@ -49,7 +49,7 @@
             <label>Target (%) <input id="sim-target" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
             <button type="button" class="button" id="sim-run" disabled>Ricalcola 5.000 percorsi</button>
           </div>
-          <p class="small muted">Traiettorie a zig-zag: ogni linea rappresenta un singolo scenario, a partire dal prezzo osservato. Verde = target prima, rosso = stop prima, blu = nessuno. 5.000 calcolati; 10 mostrati normalmente. Il modello geometrico mostra fino a 24 analoghi distinti a passi di 15m (aggiornamento cloud per asset ogni 3 minuti). Il modello statistico live si aggiorna ogni secondo e supporta gli altri timeframe. Le bande sono facoltative nel modello statistico.</p>
+          <p id="sim-legend" class="small muted">Traiettorie a zig-zag: ogni linea rappresenta un singolo scenario, a partire dal prezzo osservato. Verde = target prima, rosso = stop prima, blu = nessuno. 5.000 calcolati; 10 mostrati normalmente. Il modello geometrico mostra fino a 24 analoghi distinti a passi di 15m (aggiornamento cloud per asset ogni 3 minuti). Il modello statistico live si aggiorna ogni secondo e supporta gli altri timeframe. Le bande sono facoltative nel modello statistico.</p>
           <p id="sim-result" aria-live="polite"></p>
           
           <label><input id="sim-bands" type="checkbox"> Mostra anche bande P5–P95</label>
@@ -257,7 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=11" defer></script>
+<script src="./interactive-chart.js?v=12" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);

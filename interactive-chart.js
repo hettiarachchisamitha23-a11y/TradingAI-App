@@ -182,7 +182,14 @@ function plan(c,dir){
     scenarioLines=[];trajectorySeries=[];byId('sim-result').textContent='';
   }
   function renderPaths(){ /* The worker recalculates at most once per second. */ }
+  function syncModelControls(){
+    const geo=byId('forecast-model').value==='geometry'&&interval.value==='15';
+    for(const id of ['sim-horizon','sim-stop','sim-target','sim-bands'])byId(id).disabled=geo;
+    byId('sim-run').textContent=geo?'Aggiorna scenari cloud':'Ricalcola 5.000 percorsi';
+    byId('sim-legend').textContent=geo?'Geometria + storico: 10 traiettorie distinte normalmente, fino a 24; verde = rialzo finale oltre i costi ipotizzati, rosso = ribasso, blu = entro i costi. Percorsi cloud di 4 ore a passi di 15 minuti. Stop e target sul grafico sono livelli di analisi, non soglie già simulate da questo modello.':'Statistico live: 5.000 percorsi, 10 visibili normalmente. Verde = target prima, rosso = stop prima, blu = nessuno. Aggiornamento ogni secondo con scambi recenti Kraken; bande facoltative.';
+  }
   function simulatePrice(){
+    syncModelControls();
     clearSimulation();if(byId('forecast-model').value==='geometry'&&interval.value==='15'){refreshResearch();loadGeometry();return;}if(!chart||candles.length<61){byId('sim-result').textContent='Servono almeno 61 candele chiuse consecutive.';return;}
     const horizon=Number(byId('sim-horizon').value),direction=Number(byId('sim-direction').value),stop=byId('sim-stop').valueAsNumber/100,target=byId('sim-target').valueAsNumber/100;
     const box=byId('sim-result'),last=candles.at(-1),worker=new Worker('./fan-worker.js?v=1');simulationWorker=worker;
@@ -271,7 +278,7 @@ function plan(c,dir){
   window.addEventListener('market-trade',showTrade);
   async function draw(){
     const generation=++version, token=cloudConnected?cloudToken:'', pair=symbol.value, equity=mode.value==='equity';
-    clearOverlay();if(byId('sim-controls')){clearSimulation();candles=[];byId('sim-controls').hidden=equity;byId('sim-run').disabled=true;}
+    clearOverlay();if(byId('sim-controls')){clearSimulation();candles=[];byId('sim-controls').hidden=equity;byId('sim-run').disabled=true;byId('forecast-model').disabled=equity;}
     openBar=null;lastTradeTime=0;marketSeries=null;byId('chart-live-price').textContent=equity?'':'In attesa dello scambio live';interval.disabled=equity;
     if(!equity&&byId('tick-pair').value!==pair.replace('-','/')){
       byId('tick-pair').value=pair.replace('-','/');byId('tick-pair').dispatchEvent(new Event('change'));

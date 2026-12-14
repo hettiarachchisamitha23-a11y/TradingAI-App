@@ -380,5 +380,34 @@ function plan(c,dir){
   geometryLab.addEventListener('toggle',loadGeometry);
   symbol.addEventListener('change',()=>{geometryRequest++;geometryData=null;geometryBox.textContent='Cambio coppia…';loadGeometry();});
   setInterval(loadGeometry,30000);
+
+  const hybridLab=byId('hybrid-lab'),hybridBox=byId('hybrid-summary');
+  let hybridRequest=0,hybridBusy=false;
+  function hybridText(text){const p=document.createElement('p');p.textContent=text;hybridBox.append(p);}
+  async function loadHybrid(){
+    if(!hybridLab.open||document.hidden||hybridBusy||mode.value==='equity')return;
+    const pair=symbol.value,request=++hybridRequest;hybridBusy=true;
+    try{
+      const response=await fetch('https://tradingai-sequential.hettiarachchisamitha23.workers.dev/hybrid?symbol='+encodeURIComponent(pair),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const x=await response.json();if(request!==hybridRequest||symbol.value!==pair||!hybridLab.open)return;
+      hybridBox.replaceChildren();
+      if(x.status!=='OK'){hybridText('In attesa di previsioni allineate.');return;}
+      hybridText(pair+' · '+(x.stale?'dato non recente':'ciclo '+fullDate.format(x.observedAt))+' · previsione comune a 15 minuti · nessun ordine.');
+      hybridText('Prezzo base '+euros.format(x.base)+' · Hybrid '+euros.format(x.point)+' · Statistico '+euros.format(x.components.stat.median)+' · Geometrico '+euros.format(x.components.geo.median)+' · Invariato '+euros.format(x.base)+'.');
+      hybridText('Peso statistico '+geoPct(x.weights.stat)+' · geometrico '+geoPct(x.weights.geo)+' · riferimento invariato '+geoPct(x.weights.flat)+' · '+x.learningSamples+'/30 verifiche non sovrapposte minime per adattamento.');
+      hybridText('LONG oltre costo '+geoPct(x.pLongAfterCost)+' · SHORT '+geoPct(x.pShortAfterCost)+' · media netta stimata LONG '+geoPct(x.meanLongNet)+' / SHORT '+geoPct(x.meanShortNet)+' / WAIT 0%.');
+      hybridText(x.diagnostic==='WAIT_INSUFFICIENT_VALIDATION'?'WAIT: campione di validazione insufficiente.':x.diagnostic==='WAIT_NO_NET_EDGE'?'WAIT: nessun vantaggio netto stimato.':'Candidato solo diagnostico: non è un ordine.');
+      const v=x.validation;if(v?.n)hybridText('Verifiche non sovrapposte: '+v.n+' · errore medio log Hybrid '+geoPct(v.hybridMae)+' / Statistico '+geoPct(v.statMae)+' / Geometrico '+geoPct(v.geoMae)+' / Invariato '+geoPct(v.flatMae)+' · Brier '+(Number.isFinite(v.brier)?v.brier.toFixed(4):'—')+'.');
+      else hybridText('Nessuna verifica non sovrapposta ancora maturata.');
+      const names={OUTSIDE_COMPONENT_ENVELOPE:'Fuori dalle bande dei modelli',DIRECTION_MISS:'Direzione errata',MAGNITUDE_ERROR:'Scostamento di ampiezza'};
+      if(x.errors?.length)hybridText('Diagnostica (anche previsioni sovrapposte): '+x.errors.map(e=>(names[e.error_type]||e.error_type)+' '+e.n).join(' · '));
+      hybridText('Modello sperimentale. Pesi prudenti, probabilità non calibrate; costo ipotizzato '+geoPct(x.cost)+'.');
+    }catch(e){if(request===hybridRequest)hybridBox.textContent='Hybrid in attesa di dati ('+e.message+').';}
+    finally{hybridBusy=false;}
+  }
+  hybridLab.addEventListener('toggle',loadHybrid);
+  symbol.addEventListener('change',()=>{hybridRequest++;hybridBox.textContent='Cambio coppia…';loadHybrid();});
+  setInterval(loadHybrid,30000);
   draw();
 })();

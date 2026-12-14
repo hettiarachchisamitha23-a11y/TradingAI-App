@@ -28,10 +28,10 @@
     <div id="mercato-live" style="margin-top:1.25rem">
       <div class="section-head"><h3>Scambi e simulazioni LIVE</h3><label>Coppia live <select id="tick-pair"><option>BTC/EUR</option><option>ETH/EUR</option><option>SOL/EUR</option></select></label></div>
       <strong id="tick-price">—</strong><p id="tick-status" class="small muted">Connessione a Kraken…</p>
-      <canvas id="tick-plot" style="width:100%;height:190px" role="img" aria-label="Scambi Kraken degli ultimi due minuti e scenari a trenta secondi"></canvas>
+      <canvas id="tick-plot" style="width:100%;height:190px" role="img" aria-label="Scambi Kraken degli ultimi due minuti e 5000 scenari a quindici minuti"></canvas>
       <p id="tick-range">In attesa dello storico.</p>
-      <p class="small muted">Dall’ultimo scambio partono quattro scenari a 30 secondi. Verde per i due rialzi, rosso per i due ribassi. Aggiornamento ogni secondo mentre la pagina è visibile.</p>
-      <details><summary>Ultimi otto scambi</summary><p id="tick-tape" class="small"></p></details>
+      <p class="small muted">5.000 scenari: ogni minuto si mantengono quelli compatibili con il prezzo osservato e si sostituiscono quelli scartati. Verde/rosso = rialzo/ribasso oltre costo ipotizzato, blu = entro i costi. Aggiornamento ogni secondo a pagina visibile.</p>
+      <details open><summary>Simulazioni cloud continue · 1, 5, 15 minuti</summary><div id="sequential-cloud" class="small muted" aria-live="polite">In attesa del primo ciclo cloud.</div><p class="small muted">Fonte cloud Revolut X, grafico live Kraken. Modelli separati, non ordini.</p></details><details><summary>Ultimi otto scambi</summary><p id="tick-tape" class="small"></p></details>
     </div>
 
       <button id="open-market-chart" class="button" type="button">Apri grafico interattivo</button>
@@ -305,6 +305,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('resize',paint);setInterval(refresh,2000);refresh();
 });
 </script>
-<script src="./live-market.js?v=3" defer></script>
+<script src="./live-market.js?v=4" defer></script>
 </body>
 </html>

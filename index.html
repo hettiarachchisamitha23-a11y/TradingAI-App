@@ -18,7 +18,7 @@
   <main>
     <section class="intro">
       <div><p class="eyebrow">PANORAMICA</p><h1>Portafoglio</h1><p class="muted">Analisi e simulazione. Nessun ordine reale viene inviato.</p></div>
-      <div class="status-card"><span class="status-dot"></span><span id="connection-status">Dati di mercato non collegati</span></div>
+      <div class="status-card"><span class="status-dot"></span><span id="connection-status">Dati di mercato non collegati</span></div><p id="cloud-service-banner" class="notice small" role="status">Verifica disponibilità database cloud…</p>
     </section>
     <section class="panel" id="equity-live">
       <div class="section-head"><h2>Andamento dei portafogli</h2><span class="tag">5 MIN</span></div>
@@ -56,7 +56,7 @@
           
           <p id="research-result" class="small" aria-live="polite"></p>
           <p id="wick-zones" class="small muted"></p>
-          <details id="unified-lab" open><summary><strong>TITAN UNIFIED V1 · Portafoglio e diagnostica</strong></summary><div id="unified-summary" class="small muted" aria-live="polite">Verifica del portafoglio paper in corso. Il capitale iniziale previsto è 10.000 €.</div></details><details id="entry-lab"><summary>Entry Intelligence · confronto delle entrate</summary><div id="entry-summary" class="small muted" aria-live="polite">Apri per consultare le alternative simulate.</div></details><details id="hybrid-lab"><summary>TITAN Hybrid · confronto a 15 minuti</summary><div id="hybrid-summary" class="small muted" aria-live="polite">Apri per consultare le previsioni combinate.</div></details><details id="geometry-lab"><summary>Simulazioni con geometria e storico · ricerca cloud</summary><div id="geometry-summary" class="small muted" aria-live="polite">Apri per consultare il modello sperimentale.</div></details>
+          <details id="unified-lab" open><summary><strong>TITAN UNIFIED V1.1 · Portafoglio e diagnostica</strong></summary><div id="unified-summary" class="small muted" aria-live="polite">Verifica del portafoglio paper in corso. Il capitale iniziale previsto è 10.000 €.</div></details><details id="entry-lab"><summary>Entry Intelligence · confronto delle entrate</summary><div id="entry-summary" class="small muted" aria-live="polite">Apri per consultare le alternative simulate.</div></details><details id="hybrid-lab"><summary>TITAN Hybrid · confronto a 15 minuti</summary><div id="hybrid-summary" class="small muted" aria-live="polite">Apri per consultare le previsioni combinate.</div></details><details id="geometry-lab"><summary>Simulazioni con geometria e storico · ricerca cloud</summary><div id="geometry-summary" class="small muted" aria-live="polite">Apri per consultare il modello sperimentale.</div></details>
           <details><summary>Notizie e rischio informativo</summary><div id="research-news" class="small"></div></details>
         </fieldset>
         <p id="chart-detail" aria-live="polite"></p>
@@ -163,8 +163,8 @@
     </details>
     <p class="disclaimer">TradingAI è in fase iniziale. I dati e le simulazioni non costituiscono consulenza finanziaria. Il paper trading non garantisce risultati futuri. Modalità reale disabilitata.</p>
   </main>
-  <footer>TradingAI <span>Versione 27 · motore cloud in collaudo</span></footer>
-  <script src="./app.js?v=30" defer></script>
+  <footer>TradingAI <span>Unified V1.1 · motore paper in collaudo</span></footer>
+  <script src="./app.js?v=31" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
   const chart = document.getElementById('equity-chart');
@@ -257,7 +257,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refresh();setInterval(refresh,2000);
 });
 </script>
-<script src="./interactive-chart.js?v=16" defer></script>
+<script src="./interactive-chart.js?v=17" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
   const el=id=>document.getElementById('comparison-'+id);
@@ -310,6 +310,6 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('resize',paint);setInterval(refresh,2000);refresh();
 });
 </script>
-<script src="./live-market.js?v=6" defer></script>
+<script src="./live-market.js?v=7" defer></script>
 </body>
 </html>

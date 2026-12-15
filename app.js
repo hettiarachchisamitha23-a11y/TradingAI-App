@@ -264,7 +264,37 @@ function renderAnalysis(pair,candles){
   $("analysis-time-"+pair.key).textContent="Candela chiusa: "+new Date(timestamp(closed[i].start)).toLocaleString("it-IT");
   return {closed,ind,prev,signal};
 }
+
+const CLOUD_HEALTH_BASE="https://tradingai-sequential.hettiarachchisamitha23.workers.dev";
+let cloudHealth={status:"UNKNOWN"},healthBusy=false;
+function cloudQuotaActive(){return cloudHealth.error==="D1_DAILY_QUOTA"&&Number(cloudHealth.retryAt)>Date.now();}
+function cloudQuotaMessage(){return "Cloud D1: quota giornaliera esaurita. Nuova verifica dal "+new Date(cloudHealth.retryAt).toLocaleString("it-IT")+". Il grafico locale può funzionare; i bot cloud non sono verificabili.";}
+function applyHealth(data){cloudHealth=data;const el=$("cloud-service-banner");if(!el)return;el.textContent=cloudQuotaActive()?cloudQuotaMessage():data.status==="OK"?"Cloud D1 raggiungibile · verifica separata del motore paper.":"Cloud non verificabile · i dati del portafoglio non sono aggiornati.";}
+function learnCloudError(data){if(data?.error==="D1_DAILY_QUOTA"&&Number.isFinite(data.retryAt))applyHealth(data);}
+async function checkCloudHealth(){if(document.hidden||healthBusy||cloudQuotaActive())return;healthBusy=true;
+ try{const r=await fetch(CLOUD_HEALTH_BASE+"/health",{cache:"no-store",signal:AbortSignal.timeout(10000)});applyHealth(await r.json());}
+ catch{applyHealth({status:"UNAVAILABLE"});}finally{healthBusy=false;}}
+let fallbackSocket=null;
+function stopWatchFallback(){const w=fallbackSocket;fallbackSocket=null;if(w)try{w.close();}catch{}}
+function startWatchFallback(){
+ if(document.hidden||fallbackSocket)return;const seen=new Set();let ws;
+ try{ws=new WebSocket("wss://ws.kraken.com/v2");fallbackSocket=ws;}catch{return;}
+ const end=()=>{if(fallbackSocket===ws)stopWatchFallback();};
+ const timer=setTimeout(end,10000);
+ ws.onopen=()=>ws.send(JSON.stringify({method:"subscribe",params:{channel:"ticker",symbol:PAIRS.map(p=>p.symbol),snapshot:true}}));
+ ws.onmessage=e=>{if(fallbackSocket!==ws)return;let d;try{d=JSON.parse(e.data);}catch{return;}if(d.channel!=="ticker"||!Array.isArray(d.data))return;
+ for(const t of d.data){const p=PAIRS.find(x=>x.symbol===t.symbol),price=Number(t.last),stamp=Date.parse(t.timestamp);if(!p||!(price>0)||!Number.isFinite(price))continue;
+ seen.add(p.key);$("price-"+p.key).textContent=euro(price);$("change-"+p.key).textContent="Kraken · ticker"+(Number.isFinite(stamp)?" "+new Date(stamp).toLocaleTimeString("it-IT"):"");
+ }
+ $("market-status").textContent="Kraken diretto · "+seen.size+"/"+PAIRS.length+" quotazioni indicative (solo visualizzazione).";
+ $("market-updated").textContent="Cloud non disponibile. Prezzi Kraken separati dal motore Revolut X; nessuna decisione del bot basata su questo fallback.";
+ if(seen.size===PAIRS.length)end();};
+ ws.onclose=()=>{clearTimeout(timer);if(fallbackSocket===ws)fallbackSocket=null;};ws.onerror=end;
+}
+
 async function loadMarket(){
+ if(document.hidden)return;
+ if(cloudQuotaActive()){tickerPairs.clear();$("connection-status").textContent="Cloud D1 in pausa · Kraken locale";startWatchFallback();return;}
   try{
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
     let payload;
@@ -274,7 +304,7 @@ async function loadMarket(){
     if(!Array.isArray(payload.data))throw new Error("Formato dati non valido");
     const age=Date.now()-Number(payload.metadata?.timestamp);if(!Number.isFinite(age)||age>180000||age< -5000)throw new Error("Cache prezzi non aggiornata");
     let count=0;
-    tickerPairs=new Set();
+    stopWatchFallback();tickerPairs=new Set();
     for(const ticker of payload.data){
       const pair=PAIRS.find(p=>p.symbol===ticker.symbol||p.api===ticker.symbol);if(!pair||!Number.isFinite(Number(ticker.last_price))||Number(ticker.last_price)<=0)continue;
       const price=Number(ticker.last_price);marketPrices[pair.key]=price;
@@ -297,7 +327,7 @@ async function loadMarket(){
     $("connection-status").textContent="Backend online · Feed ticker in ripristino";
     $("market-updated").textContent="Aggiornamento prezzi tramite candele 15m; nuovo tentativo ticker automatico.";
     console.warn("TradingAI: feed ticker non disponibile, continuo con le candele.",error);
-    console.warn("TradingAI market:",error);
+    console.warn("TradingAI market:",error);startWatchFallback();
   }
 }
 function renderJournal(){
@@ -421,7 +451,7 @@ async function requestCandles(pair,interval){
  return f.data.slice().sort((a,b)=>timestamp(a.start)-timestamp(b.start));
 }
 async function loadCandles(){
-  if(loadingCandles||cloudBusy||!$("analysis-details")?.open)return;loadingCandles=true;renderPaper();
+  if(document.hidden||cloudQuotaActive()||loadingCandles||cloudBusy||!$("analysis-details")?.open)return;loadingCandles=true;renderPaper();
   const errors=[];
   let valid=0,contextReady=0,processedCandles=0;
   try{
@@ -603,7 +633,7 @@ async function cloudRequest(method,token,body){
       ...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal
     });
     const data=await response.json();
-    if(!response.ok){const e=new Error(response.status===409?"Conflitto di revisione: nessuna sovrascrittura.":"HTTP "+response.status);e.status=response.status;throw e;}
+    if(!response.ok){learnCloudError(data);const e=new Error(cloudQuotaActive()?cloudQuotaMessage():response.status===409?"Conflitto di revisione: nessuna sovrascrittura.":"HTTP "+response.status);e.status=response.status;throw e;}
     return data;
   }finally{clearTimeout(timeout);}
 }
@@ -678,6 +708,7 @@ async function saveCloudState(force=false){
 }
 async function cloudAction(initialize=false,refresh=false){
   if(cloudBusy||cloudWriter||startQueued)return;
+  if(cloudQuotaActive()){cloudStatus(cloudQuotaMessage());return;}
   if(refresh&&cloudFault)return;
   const token=refresh?cloudToken:($("sync-token").value.trim()||cloudToken);
   if(!token){if(!refresh)cloudStatus("Inserisci il token privato.");return;}
@@ -796,6 +827,7 @@ function renderLab(){
 }
 async function refreshLab(){
  if(!$("lab-status")||labBusy||labControlBusy)return;
+ if(cloudQuotaActive()){labFresh=false;$("lab-status").textContent="D1 IN PAUSA";$("lab-message").textContent=cloudQuotaMessage();$("lab-control").disabled=true;return;}
  if(!cloudConnected||!cloudToken){labData=null;labFresh=false;renderLab();$("lab-message").textContent="Collega Cloudflare con il token già in uso per consultare il portafoglio principale.";return;}
  const token=cloudToken,generation=labGeneration;labBusy=true;$("lab-refresh").disabled=true;$("lab-control").disabled=true;
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
@@ -865,7 +897,7 @@ $("sync-disconnect")?.addEventListener("click",()=>{
   cloudStatus(removed?"Disconnesso. Sessione salvata rimossa.":"Disconnesso. Impossibile eliminare il token salvato: cancella i dati del sito.");renderPaper();
 });
 setInterval(async()=>{
-  if(cloudBusy||startQueued||!cloudConnected||cloudFault||(cloudWriter&&loadingCandles))return;
+  if(document.hidden||cloudQuotaActive()||cloudBusy||startQueued||!cloudConnected||cloudFault||(cloudWriter&&loadingCandles))return;
   if(cloudWriter){
     cloudBusy=true;renderPaper();
     try{await saveCloudState();}catch(e){console.warn(e);}finally{cloudBusy=false;renderPaper();}
@@ -902,7 +934,7 @@ if("serviceWorker"in navigator&&location.protocol!=="file:"){
   window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker:",error)));
 }
 (async()=>{
-  try{renderAssetLists();await loadPaperState();await restoreCloudSession();await refreshLab();setInterval(loadMarket,60000);setInterval(loadCandles,300000);$("analysis-details")?.addEventListener("toggle",()=>{if($("analysis-details").open)void loadCandles();});await loadMarket();if($("analysis-details")?.open)await loadCandles();}
+  try{renderAssetLists();await loadPaperState();await checkCloudHealth();await restoreCloudSession();await refreshLab();setInterval(loadMarket,60000);setInterval(checkCloudHealth,300000);setInterval(loadCandles,300000);$("analysis-details")?.addEventListener("toggle",()=>{if($("analysis-details").open)void loadCandles();});await loadMarket();if($("analysis-details")?.open)await loadCandles();}
   catch(error){$("connection-status").textContent="Archivio locale non disponibile";console.error(error);}
 })();
 
@@ -930,6 +962,7 @@ let titan24Busy=false;
 async function refreshTitan24(){
  const host=$("titan24-data"),btn=$("titan24-refresh");
  if(!host||!btn||titan24Busy)return;
+ if(cloudQuotaActive()){host.replaceChildren();labRow(host,"D1 in pausa",cloudQuotaMessage());return;}
  if(!cloudConnected||!cloudToken){host.replaceChildren();labRow(host,"TITAN V24","Collega il cloud con il tuo token per vedere il portafoglio paper.");return;}
  const token=cloudToken;titan24Busy=true;btn.disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);

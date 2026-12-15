@@ -773,10 +773,10 @@ function renderLab(){
  if(!labData||!cloudConnected){$("lab-audit")?.replaceChildren();status.textContent="NON VERIFICATO";$("lab-more").hidden=true;return;}
  const d=labData,st=d.state,latest=d.events[0],age=latest?Math.max(0,Date.now()-latest.observedAt):Infinity;
  status.textContent=!st.enabled?"DISABILITATO":age>180000?"ULTIMO CICLO NON RECENTE":latest.status==="OK"?"ATTIVO · ULTIMO CICLO OK":"ATTIVO · "+latest.status;
- msg.textContent=(st.strategy||"Cloud LAB")+" · Ultimo aggiornamento: "+labTime(latest?.observedAt)+".";
+ msg.textContent=(st.strategy||"Cloud LAB")+" · Ultimo aggiornamento: "+labTime(latest?.observedAt)+". Lettura automatica ogni 5 min a pagina visibile.";
  const equity=st.cash+Object.entries(st.positions).reduce((sum,[key,p])=>sum+p.quantity*(st.marks[key]||p.entryPrice),0);
  const total=d.counts.reduce((sum,c)=>sum+Number(c.n),0),ok=d.counts.find(c=>c.status==="OK")?.n||0;
- for(const [name,value] of [["Capitale stimato LAB",euro(equity)],["Risultato stimato",euro(equity-st.startingBalance)],["Liquidità",euro(st.cash)],["Posizioni aperte",Object.keys(st.positions).length+" / "+(st.tranches?.length||5)],["Risultato realizzato LAB",euro(st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0))],["Operazioni chiuse",String(st.closedTrades.length)],["Cicli riusciti / totali",ok+" / "+total],["Storici in cache",d.cacheCount+" / "+(st.strategy==="TITAN V18"?3:30)]]){
+ for(const [name,value] of [["Capitale stimato LAB",euro(equity)],["Risultato stimato",euro(equity-st.startingBalance)],["Liquidità",euro(st.cash)],["Posizioni aperte",Object.keys(st.positions).length+" / "+(st.tranches?.length||5)],["Risultato realizzato LAB",euro(st.closedTrades.reduce((sum,t)=>sum+Number(t.pnl),0))],["Operazioni chiuse",String(st.closedTrades.length)],["Cicli riusciti / totali"+(d.countsWindowHours?" · ultime "+d.countsWindowHours+"h":""),ok+" / "+total],["Storici in cache",d.cacheCount+" / "+(st.strategy==="TITAN V18"?3:30)]]){
   const item=document.createElement("div"),label=document.createElement("span"),v=document.createElement("b");label.textContent=name;v.textContent=value;item.append(label,v);metrics.append(item);
  }
  for(const [key,p] of Object.entries(st.positions)){
@@ -830,7 +830,7 @@ $("lab-control")?.addEventListener("click",toggleLab);
 $("lab-refresh")?.addEventListener("click",refreshLab);
 $("lab-more")?.addEventListener("click",()=>{labExpanded=!labExpanded;renderLab();});
 $("sync-disconnect")?.addEventListener("click",()=>{if(!cloudConnected){labGeneration++;labData=null;labFresh=false;renderLab();$("lab-message").textContent="Cloud scollegato."; }});
-setInterval(refreshLab,30000);
+setInterval(()=>{if(!document.hidden)void refreshLab();},300000);
 
 async function restoreCloudSession(){
   const saved=priorCloudSession;
@@ -950,4 +950,4 @@ async function refreshTitan24(){
 $("titan24-refresh")?.addEventListener("click",refreshTitan24);
 $("titan24-panel")?.addEventListener("toggle",()=>{if($("titan24-panel").open)void refreshTitan24();});
 $("sync-disconnect")?.addEventListener("click",()=>{$("titan24-data")?.replaceChildren();});
-setInterval(()=>{if($("titan24-panel")?.open)void refreshTitan24();},30000);
+setInterval(()=>{if(!document.hidden&&$("titan24-panel")?.open)void refreshTitan24();},300000);

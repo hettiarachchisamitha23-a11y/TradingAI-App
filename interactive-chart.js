@@ -371,6 +371,7 @@ function plan(c,dir){
         geoText('Esiti negli analoghi: '+Object.entries(h.events).sort((a,b)=>b[1]-a[1]).map(([k,p])=>(eventNames[k]||k)+' '+geoPct(p)).join(' · '));
         geoText('Peso direzionale '+geoPct(h.weight)+' · '+h.learningSamples+' verifiche non sovrapposte maturate (minimo 30 per adattamento).');
       }
+      if(x.statsAsOf)geoText('Statistiche aggiornate alle '+fullDate.format(x.statsAsOf)+' · '+x.statsWindow+'.');
       if(!x.validation?.length)geoText('Verifica prospettica in corso: nessuna conclusione disponibile.');
       for(const v of x.validation||[])geoText('Verifica '+v.horizon+'m · '+v.n+' esiti · errore medio log '+geoPct(v.mae)+' vs invariato '+geoPct(v.naiveMae)+(v.originalMae==null?'':' vs Sequential '+geoPct(v.originalMae))+' · copertura '+geoPct(v.coverage));
       geoText('Modello esplorativo: storico Kraken, prezzo osservato Revolut X. Le frequenze degli analoghi non sono probabilità calibrate e non attivano ordini.');
@@ -398,6 +399,7 @@ function plan(c,dir){
       hybridText('Peso statistico '+geoPct(x.weights.stat)+' · geometrico '+geoPct(x.weights.geo)+' · riferimento invariato '+geoPct(x.weights.flat)+' · '+x.learningSamples+'/30 verifiche non sovrapposte minime per adattamento.');
       hybridText('LONG oltre costo '+geoPct(x.pLongAfterCost)+' · SHORT '+geoPct(x.pShortAfterCost)+' · media netta stimata LONG '+geoPct(x.meanLongNet)+' / SHORT '+geoPct(x.meanShortNet)+' / WAIT 0%.');
       hybridText(x.diagnostic==='WAIT_INSUFFICIENT_VALIDATION'?'WAIT: campione di validazione insufficiente.':x.diagnostic==='WAIT_NO_NET_EDGE'?'WAIT: nessun vantaggio netto stimato.':'Candidato solo diagnostico: non è un ordine.');
+      if(x.statsAsOf)hybridText('Statistiche aggiornate alle '+fullDate.format(x.statsAsOf)+' · '+x.statsWindow+'.');
       const v=x.validation;if(v?.n)hybridText('Verifiche non sovrapposte: '+v.n+' · errore medio log Hybrid '+geoPct(v.hybridMae)+' / Statistico '+geoPct(v.statMae)+' / Geometrico '+geoPct(v.geoMae)+' / Invariato '+geoPct(v.flatMae)+' · Brier '+(Number.isFinite(v.brier)?v.brier.toFixed(4):'—')+'.');
       else hybridText('Nessuna verifica non sovrapposta ancora maturata.');
       const names={OUTSIDE_COMPONENT_ENVELOPE:'Fuori dalle bande dei modelli',DIRECTION_MISS:'Direzione errata',MAGNITUDE_ERROR:'Scostamento di ampiezza'};
@@ -431,6 +433,7 @@ function plan(c,dir){
       const wrap=document.createElement('div');wrap.style.overflowX='auto';const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;min-width:520px;font-size:12px';
       function tr(values,head=false){const row=document.createElement('tr');for(const v of values){const c=document.createElement(head?'th':'td');c.style.cssText='padding:7px 5px;text-align:left;border-bottom:1px solid #475767';c.textContent=v;row.append(c);}table.append(row);}
       tr(['Alternativa','Media simulata','Costi ×1,5','Esecuzioni','Media osservata'],true);
+      if(x.statsAsOf)entryText('Statistiche aggiornate alle '+fullDate.format(x.statsAsOf)+' · '+x.statsWindow+'.');
       const history=new Map((x.validation||[]).map(v=>[v.action,v]));
       for(const row of x.rows){const h=history.get(row.id);tr([entryNames[row.id]||row.id,geoPct(row.meanNet),geoPct(row.stressMean),geoPct(row.fillRate),h?geoPct(h.meanNet)+' (n='+h.n+')':'—']);}
       wrap.append(table);entryBox.append(wrap);

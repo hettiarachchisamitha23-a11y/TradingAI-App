@@ -445,5 +445,38 @@ function plan(c,dir){
   entryLab.addEventListener('toggle',loadEntry);
   symbol.addEventListener('change',()=>{entryRequest++;entryBox.textContent='Cambio coppia…';loadEntry();});
   setInterval(loadEntry,30000);
+
+  const unifiedLab=byId('unified-lab'),unifiedBox=byId('unified-summary');
+  let unifiedBusy=false;
+  const uNames={DECISION:'Decisione',OPEN:'Entrata paper',CLOSE:'Uscita paper',MISSED_SHADOW_OPPORTUNITY:'Alternativa positiva non eseguita',WAIT_AUDIT:'Attesa verificata',SELECTED_SHADOW_AUDIT:'Alternativa selezionata verificata',AUDIT_GAP:'Verifica impossibile',FEED_GAP:'Interruzione feed',MARK_UNAVAILABLE:'Prezzo mancante',ENTRY_CANCELLED:'Ingresso annullato',PULLBACK_TRIGGER:'Ritracciamento rilevato'};
+  const uReasons={...entryReasons,VALIDATION_OR_STRESS_GATE:'Validazione o stress test insufficienti',STALE_VALIDATION:'Statistiche non recenti',SHORT_ANTI_REBOUND:'Filtro anti-rimbalzo short',INVALID_ENTRY_PLAN:'Piano ingresso non valido',EXPOSURE_LIMIT:'Posizione o ingresso già presente',DRAWDOWN_KILL_SWITCH:'Blocco drawdown',DAILY_LOSS_LIMIT:'Limite perdita giornaliera',NO_ALIGNED_FORECAST:'Previsione allineata assente',NO_FRESH_ENTRY_ANALYSIS:'Analisi ingresso non disponibile',MODULE_UNAVAILABLE:'Modulo non disponibile',FEED_GAP:'Dati mancanti',TIME_EXIT:'Scadenza temporale',STOP_AT_OBSERVED_QUOTE:'Stop al prezzo osservato',GAP_EXIT:'Uscita dopo interruzione',RISK_EXIT:'Uscita per rischio',NO_PULLBACK:'Ritracciamento non rilevato',EXPIRED:'Scadenza ingresso',RISK_GATE:'Blocco rischio',NO_POSITIVE_FILLED_ALTERNATIVE:'Nessuna alternativa eseguibile positiva',NO_STRESS_ROBUST_GAIN:'Nessun vantaggio dopo stress costi'};
+  const reasonList=a=>(a||[]).map(k=>uReasons[k]||k).join(' · ');
+  function uText(t,host=unifiedBox){const p=document.createElement('p');p.textContent=t;host.append(p);}
+  async function loadUnified(){
+    if(!unifiedLab.open||document.hidden||unifiedBusy)return;unifiedBusy=true;
+    try{
+      const response=await fetch('https://tradingai-sequential.hettiarachchisamitha23.workers.dev/unified',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+      const x=await response.json();if(!unifiedLab.open)return;unifiedBox.replaceChildren();
+      if(!response.ok||x.status!=='OK'||x.liveTrading!==false){uText('Portafoglio non ancora verificabile: D1 non disponibile o inizializzazione in attesa. Nessuna operazione reale.');return;}
+      uText((x.stale?'DATI NON RECENTI':'Ultimo ciclo '+fullDate.format(x.observedAt))+' · PAPER · unico portafoglio Unified');
+      uText('Equity '+euros.format(x.equity)+' · saldo '+euros.format(x.balance)+' · P&L realizzato '+euros.format(x.realized)+' · operazioni chiuse '+x.trades+' · drawdown massimo '+geoPct(x.maxDrawdown));
+      uText(x.halted?'BLOCCO DRAWDOWN':x.dayBlocked?'BLOCCO GIORNALIERO':x.position?'POSIZIONE PAPER APERTA':x.pending?'INGRESSO PAPER IN ATTESA':'WAIT · nessuna posizione');
+      if(x.position)uText((x.position.side>0?'LONG':'SHORT')+' '+x.position.symbol+' · entrata '+euros.format(x.position.entry)+' · nozionale '+euros.format(x.position.notional)+' · stop '+euros.format(x.position.stop));
+      if(x.pending)uText((entryNames[x.pending.action]||x.pending.action)+' · '+x.pending.symbol+' · in attesa della prossima condizione');
+      const d=x.lastDecision;if(d)uText('Ultima decisione: '+(d.symbol||'')+' '+(entryNames[d.action]||d.action)+' · '+(reasonList(d.reasons)||'filtri superati'));
+      if(x.modules)uText('Moduli chiamati: '+Object.entries(x.modules).map(([k,v])=>k+' '+(v?'OK':'non disponibile')).join(' · '));
+      const a=x.audit||{};uText('Auto-diagnostica: '+(a.checked||0)+' verifiche · '+(a.missed||0)+' alternative positive non eseguite · '+(a.avoided||0)+' attese senza vantaggio robusto · '+(a.gap||0)+' verifiche mancanti · '+x.auditPending+' in attesa.');
+      const log=document.createElement('details'),head=document.createElement('summary');head.textContent='Registro decisioni e verifiche · ultimi '+(x.log||[]).length;log.append(head);
+      for(const e of (x.log||[]).slice().reverse()){
+       const bits=[fullDate.format(e.slot*60000),uNames[e.type]||e.type,e.symbol,e.action?entryNames[e.action]||e.action:'',e.alternative?entryNames[e.alternative]||e.alternative:'',Number.isFinite(e.pnl)?'P&L '+euros.format(e.pnl):'',Number.isFinite(e.net)?'alternativa '+geoPct(e.net):'',reasonList(e.why||e.reasons),e.reason?uReasons[e.reason]||e.reason:''].filter(Boolean);uText(bits.join(' · '),log);
+      }unifiedBox.append(log);
+      uText('Le alternative sono confronti a posteriori su prezzi osservati, non profitti realizzati. Le statistiche adattive restano separate dalla modifica del codice. Limiti di rischio sperimentali, nessuna garanzia di esecuzione o rendimento.');
+    }catch(e){if(unifiedLab.open)unifiedBox.textContent='Unified non verificabile al momento ('+e.message+').';}
+    finally{unifiedBusy=false;}
+  }
+  unifiedLab.addEventListener('toggle',loadUnified);
+  document.addEventListener('visibilitychange',loadUnified);
+  setInterval(loadUnified,60000);
+  loadUnified();
   draw();
 })();

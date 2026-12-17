@@ -488,7 +488,13 @@ function plan(c,dir){
       const response=await fetch('https://tradingai-sequential.hettiarachchisamitha23.workers.dev/unified',{cache:'no-store',signal:AbortSignal.timeout(10000)});
       const x=await response.json();learnCloudError(x);if(!unifiedLab.open)return;unifiedBox.replaceChildren();
       if(!response.ok||x.status!=='OK'||x.liveTrading!==false){uText(cloudQuotaActive()?cloudQuotaMessage():'Portafoglio non ancora verificabile: D1 non disponibile o inizializzazione in attesa. Nessuna operazione reale.');return;}
-      uText((x.stale?'DATI NON RECENTI':'Ultimo ciclo '+fullDate.format(x.observedAt))+' · PAPER · unico portafoglio Unified');
+      const age=Number.isFinite(x.observedAt)?Math.floor((Date.now()-x.observedAt)/60000):null;
+      const stale=x.stale||age===null||age<0||age>=3;
+      uText((stale?'DATI NON RECENTI · valori storici':'Ultimo ciclo '+fullDate.format(x.observedAt))+' · PAPER · '+(age===null||age<0?'orario da verificare':age+' min fa'));
+      if(x.quota?.paused||x.v2Health?.lastCycle?.paused)uText('Analisi sospesa dal controllo delle quote cloud.');
+      else if(x.quota?.paced)uText('Frequenza di analisi ridotta per rispettare le quote cloud.');
+      if(x.v2Health)uText('Minuti senza dati completi '+x.v2Health.missingMinutes+' su '+x.v2Health.expected+' · analisi complete '+x.v2Health.analysisMinutes);
+      if(!x.trades)uText('Nessuna operazione chiusa. La redditività del portafoglio non è ancora misurabile.');
       uText('Equity '+euros.format(x.equity)+' · saldo '+euros.format(x.balance)+' · P&L realizzato '+euros.format(x.realized)+' · operazioni chiuse '+x.trades+' · drawdown massimo '+geoPct(x.maxDrawdown));
       uText(x.halted?'BLOCCO DRAWDOWN':x.dayBlocked?'BLOCCO GIORNALIERO':x.position?'POSIZIONE PAPER APERTA':x.pending?'INGRESSO PAPER IN ATTESA':'WAIT · nessuna posizione');
       if(x.position)uText((x.position.side>0?'LONG':'SHORT')+' '+x.position.symbol+' · entrata '+euros.format(x.position.entry)+' · nozionale '+euros.format(x.position.notional)+' · stop '+euros.format(x.position.stop));

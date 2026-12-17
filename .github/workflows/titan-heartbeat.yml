@@ -5,6 +5,22 @@ on:
   workflow_dispatch:
 permissions: {}
 jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check independent 2.1 alarm and retry
+        run: |
+          node --input-type=module <<'JS'
+          for(let i=0;i<2;i++){
+            try{
+              const r=await fetch('https://titan-paper-21.hettiarachchisamitha23.workers.dev/health',{signal:AbortSignal.timeout(12000),redirect:'error'});
+              const s=await r.json();
+              if(!r.ok||s.liveTrading!==false||s.status!=='OK'||s.version!=='2.1')throw Error('2.1 stale');
+              break;
+            }catch(e){if(i)throw e;await new Promise(r=>setTimeout(r,25000))}
+          }
+          JS
   heartbeat:
     runs-on: ubuntu-latest
     timeout-minutes: 2

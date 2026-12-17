@@ -1,315 +1,40 @@
-<!doctype html>
-<html lang="it">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#080a0d">
-  <meta name="description" content="TradingAI - dashboard di analisi e paper trading">
-  <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=29">
-  <title>TradingAI</title>
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand"><span class="brand-mark">T</span><div><strong>TradingAI</strong><small>CRYPTO RESEARCH</small></div></div>
-    <span class="mode-pill"><i></i> PAPER MODE</span>
-  </header>
-  <main>
-    <section class="intro">
-      <div><p class="eyebrow">PANORAMICA</p><h1>Portafoglio</h1><p class="muted">Analisi e simulazione. Nessun ordine reale viene inviato.</p></div>
-      <div class="status-card"><span class="status-dot"></span><span id="connection-status">Dati di mercato non collegati</span></div><p id="cloud-service-banner" class="notice small" role="status">Verifica disponibilità database cloud…</p>
-    </section>
-    <section class="panel" id="equity-live">
-      <div class="section-head"><h2>Andamento dei portafogli</h2><span class="tag">5 MIN</span></div>
-      <p class="muted" id="equity-status" aria-live="polite">Collega Cloud LAB per visualizzare le ultime 24 ore.</p>
-      <canvas hidden id="equity-chart" style="width:100%;height:220px" role="img" aria-label="Andamento in euro di V18, V24 e benchmark Bitcoin"></canvas>
-      <p id="equity-values" class="small"></p>
-
-      <section id="market-dialog" aria-labelledby="market-chart-title" style="margin-top:1.25rem;min-width:0;width:100%;border-top:1px solid #475767;padding-top:16px">
-        <div class="section-head"><h2 id="market-chart-title">Grafico interattivo</h2></div>
-        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
-          <label>Grafico <select id="chart-mode"><option value="price">Prezzo</option><option value="equity">Portafogli V18 e V24</option></select></label>
-          <label>Intervallo <select id="chart-interval"><option value="15" selected>15 minuti</option><option value="60">1 ora</option><option value="240">4 ore</option></select></label>
-          <label>Coppia <select id="chart-symbol"><option>BTC-EUR</option><option>ETH-EUR</option><option>SOL-EUR</option></select></label>
-          <label>Modello <select id="forecast-model"><option value="geometry" selected>Geometria + storico (15m)</option><option value="statistical">Statistico live (tutti)</option></select></label><button type="button" class="button secondary-button" id="chart-reset">Mostra tutto</button>
-          <button type="button" class="button secondary-button" id="chart-reload">Aggiorna</button>
-        </div>
-        <p id="chart-message" class="small muted" aria-live="polite"></p>
-        <p class="small muted" id="chart-live-price"></p>
-          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0"><label><input id="research-toggle" type="checkbox" checked> Figure</label><label><input id="geo-fib" type="checkbox" checked> Fibonacci</label><label><input id="geo-plan" type="checkbox" checked> SL/TP</label></div><p id="geometry-badge" class="small" style="color:#e4c380" aria-live="polite"></p><div id="interactive-plot" style="height:clamp(280px,52dvh,520px);width:100%;min-width:0"></div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px"><span class="small" id="visible-path-label">10 traiettorie visibili</span><button type="button" id="sim-more" class="button secondary-button" aria-expanded="false" aria-controls="sim-extra-count">Mostra più simulazioni</button><label id="sim-extra-count" hidden>Quantità <select id="sim-visible"><option value="10" selected>10</option><option value="20">20</option><option value="40">40</option><option value="80">80</option><option value="120">120</option><option value="400">400</option></select></label></div>
-        <p class="small muted">Trascina per scorrere. Usa due dita o la rotella per lo zoom. Tocca una freccia per leggere l’operazione.</p>
-        <fieldset id="sim-controls" style="border:1px solid #475767;border-radius:10px;padding:12px;margin:12px 0">
-          <legend>Simulazione del prezzo</legend>
-          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
-            <label>Orizzonte <select id="sim-horizon"><option value="6">6 candele</option><option value="12">12 candele</option><option value="24" selected>24 candele</option><option value="42">42 candele</option></select></label>
-            <label>Posizione <select id="sim-direction"><option value="1">Long</option><option value="-1">Short</option></select></label>
-            <label>Stop (%) <input id="sim-stop" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
-            <label>Target (%) <input id="sim-target" type="number" value="4" min="0.5" max="50" step="0.5" style="width:5em"></label>
-            <button type="button" class="button" id="sim-run" disabled>Ricalcola 5.000 percorsi</button>
-          </div>
-          <p id="sim-legend" class="small muted">Traiettorie a zig-zag: ogni linea rappresenta un singolo scenario, a partire dal prezzo osservato. Verde = target prima, rosso = stop prima, blu = nessuno. 5.000 calcolati; 10 mostrati normalmente. Il modello geometrico mostra fino a 24 analoghi distinti a passi di 15m (aggiornamento cloud per asset ogni 3 minuti). Il modello statistico live si aggiorna ogni secondo e supporta gli altri timeframe. Le bande sono facoltative nel modello statistico.</p>
-          <p id="sim-result" aria-live="polite"></p>
-          
-          <label><input id="sim-bands" type="checkbox"> Mostra anche bande P5–P95</label>
-          
-          <p id="research-result" class="small" aria-live="polite"></p>
-          <p id="wick-zones" class="small muted"></p>
-          <details id="unified-lab" open><summary><strong>TITAN UNIFIED V1.5 · Portafoglio e diagnostica</strong></summary><div id="unified-summary" class="small muted" aria-live="polite">Verifica del portafoglio paper in corso. Il capitale iniziale previsto è 10.000 €.</div></details><details id="entry-lab"><summary>Entry Intelligence · confronto delle entrate</summary><div id="entry-summary" class="small muted" aria-live="polite">Apri per consultare le alternative simulate.</div></details><details id="hybrid-lab"><summary>TITAN Hybrid · confronto a 15 minuti</summary><div id="hybrid-summary" class="small muted" aria-live="polite">Apri per consultare le previsioni combinate.</div></details><details id="geometry-lab"><summary>Simulazioni con geometria e storico · ricerca cloud</summary><div id="geometry-summary" class="small muted" aria-live="polite">Apri per consultare il modello sperimentale.</div></details>
-          <details><summary>Notizie e rischio informativo</summary><div id="research-news" class="small"></div></details>
-        </fieldset>
-        <p id="chart-detail" aria-live="polite"></p>
-        <small><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Grafici con TradingView Lightweight Charts™</a></small>
-      </section>
-      <details id="mercato-live" style="margin-top:1.25rem"><summary class="small" style="cursor:pointer">Dettagli LIVE e simulazioni cloud</summary><div style="padding-top:12px">
-      <div class="section-head"><h3>Scambi e simulazioni LIVE</h3><label>Coppia live <select id="tick-pair"><option>BTC/EUR</option><option>ETH/EUR</option><option>SOL/EUR</option></select></label></div>
-      <strong id="tick-price">—</strong><p id="tick-status" class="small muted">Connessione a Kraken…</p>
-      <canvas id="tick-plot" style="width:100%;height:190px" role="img" aria-label="Scambi Kraken degli ultimi due minuti e 5000 scenari a quindici minuti"></canvas>
-      <p id="tick-range">In attesa dello storico.</p>
-      <p class="small muted">5.000 scenari: ogni minuto si mantengono quelli compatibili con il prezzo osservato e si sostituiscono quelli scartati. Verde/rosso = rialzo/ribasso oltre costo ipotizzato, blu = entro i costi. Aggiornamento ogni secondo a pagina visibile.</p>
-      <details><summary>Simulazioni cloud continue · 1, 5, 15 minuti</summary><div id="sequential-cloud" class="small muted" aria-live="polite">In attesa del primo ciclo cloud.</div><p class="small muted">Fonte cloud Revolut X, grafico live Kraken. Modelli separati, non ordini.</p></details><details><summary>Ultimi otto scambi</summary><p id="tick-tape" class="small"></p></details>
-    </div></details>
-
-    </section>
-    <section class="panel" id="v24-confronto">
-      <h2>V24 a confronto</h2>
-      <p class="small muted" id="comparison-status" aria-live="polite">Collega Cloud LAB per confrontare i due portafogli paper.</p>
-      <div id="comparison-body" hidden>
-        <div class="indicator-line"><span style="color:#75b8ff">Controllo V24</span><strong id="comparison-control"></strong></div>
-        <div class="indicator-line"><span style="color:#51d8a4">Variante · massimo due tranche</span><strong id="comparison-cap"></strong></div>
-        <div class="indicator-line"><span>Differenza (variante − controllo)</span><strong id="comparison-delta"></strong></div>
-        <canvas id="comparison-chart" style="width:100%;height:210px" role="img" aria-label="Valore dei due portafogli in euro negli ultimi 1440 cicli"></canvas>
-        <p class="small muted" id="comparison-caption"></p>
-        <details><summary id="comparison-count">Ingressi bloccati</summary><ol id="comparison-blocks"></ol></details>
-      </div>
-    </section>
-    <section class="panel" id="registro-decisioni">
-      <div class="section-head"><h2>Registro delle decisioni</h2></div>
-      <p class="small muted" id="decision-status" aria-live="polite">Collega Cloud LAB per consultare le decisioni.</p>
-      <div id="decision-latest"></div>
-      <details><summary>Storico di aperture, chiusure ed errori</summary><ol id="decision-history"></ol></details>
-    </section>
-
-    <section class="panel">
-      <div class="section-head"><div><p class="eyebrow">ACCESSO PRIVATO</p><h2>Connessione Cloudflare</h2></div><span class="tag">CLOUD</span></div>
-      <p class="muted">Collega il token per consultare il motore cloud. Se scegli di ricordarlo, il token viene salvato nel browser per 7 giorni, anche dopo la chiusura dell’app. Usa questa opzione solo su un dispositivo privato. Disconnetti per rimuoverlo.</p>
-      <div class="field"><label for="sync-token">Token privato Cloudflare</label><input id="sync-token" type="password" autocomplete="off" spellcheck="false"></div>
-      <label class="field"><input id="sync-remember" type="checkbox"> Ricorda su questo dispositivo per 7 giorni</label>
-      <button id="sync-read" class="button secondary-button" type="button">Collega Cloud LAB</button>
-      <details><summary>Strumenti archivio originale (inattivo)</summary>
-      <button id="sync-initialize" class="button secondary-button" type="button">Trasferisci archivio locale (solo prima volta)</button>
-
-
-      <button id="sync-recovery" class="button secondary-button" type="button">Esporta copia di recupero</button>
-
-      <h3>Riepilogo archivio originale — non operativo</h3>
-      <div id="sync-portfolio" class="trades-list"></div></details>
-      <button id="sync-disconnect" class="button secondary-button" type="button">Disconnetti</button>
-      <p id="sync-status" class="small muted" aria-live="polite">Non collegato. Collega l’app per consultare e controllare il motore cloud.</p>
-    </section>
-    <section class="panel" id="cloud-lab">
-      <div class="section-head"><div><p class="eyebrow">MOTORE REMOTO · SOLO SIMULAZIONE</p><h2>TITAN V18</h2></div><span class="tag" id="lab-status">NON VERIFICATO</span></div>
-      <p class="muted" id="lab-message" aria-live="polite">Collega il portafoglio cloud con il token già in uso per consultare il LAB. Il motore opera sul server.</p>
-      <button id="lab-control" class="button" type="button" disabled>Attendi stato server</button><p id="lab-control-message" class="small muted" aria-live="polite"></p>
-      <button id="lab-refresh" class="button secondary-button" type="button">Aggiorna TITAN V18</button>
-      <details><summary>Parametri della strategia</summary><div class="strategy-grid"><div><span>Segnale</span><b>Trend SMA 20/50 + RSI + momentum MACD</b></div><div><span>Stop loss / Take profit</span><b>−2% / +4%</b></div><div><span>Rischio teorico per operazione</span><b>1% del capitale</b></div><div><span>Costi simulati</span><b>0,10% fee + 0,05% slippage per lato</b></div></div><p class="small muted">Massimo 5 posizioni contemporanee. Controllo prezzi delle posizioni ogni minuto, compatibilmente con la disponibilità del feed. Parametri sperimentali.</p></details>
-      <div id="lab-metrics" class="strategy-grid"></div>
-      <h3>Posizioni attive e operazioni TITAN V18</h3><div id="lab-trades" class="trades-list"></div>
-      <details class="optional-details"><summary>Decisioni e log del server</summary><div id="lab-events" class="journal-list"></div>
-      <button id="lab-more" class="button secondary-button" type="button" hidden>Mostra ultimi 50 eventi</button><details><summary>Registro tecnico avvii, arresti ed errori</summary><div id="lab-audit" class="journal-list"></div></details></details>
-      <p class="small muted">Archivio LAB separato dal portafoglio originale. Prezzi dell'ultima osservazione, non quotazioni in tempo reale. Nessun ordine reale.</p>
-    </section>
-    <section class="panel market-panel">
-      <div class="section-head"><div><p class="eyebrow">MERCATO</p><h2>Watchlist · 10 coppie</h2></div><span class="tag safe">CACHE CLOUD</span></div>
-      <div class="notice"><strong id="market-status">Connessione al mercato in corso…</strong><p id="market-updated">Prezzi Revolut X raccolti dal server ogni minuto; nessuna richiesta diretta dal dispositivo. A motore fermo i dati possono diventare obsoleti.</p></div>
-      <div id="watchlist-rows"></div>
-    </section>
-    <details class="panel analysis-panel" id="analysis-details"><summary>Mostra grafici e analisi tecnica</summary>
-      <div class="section-head"><div><p class="eyebrow">INTELLIGENZA DI MERCATO</p><h2>Analisi tecnica</h2></div><span class="tag">TIMEFRAME 15M</span></div>
-      <p class="muted analysis-intro">Analisi su 15 minuti per gli ingressi, 1 ora e 4 ore per il trend generale. Grafici con prezzo, SMA 20 e SMA 50; livelli di supporto e resistenza calcolati sulle ultime 50 candele.</p>
-      <div class="analysis-grid" id="analysis-grid"></div>
-      <p id="analysis-status" class="small muted" aria-live="polite">In attesa dello storico prezzi.</p>
-    </details>
-    <details class="panel" id="titan24-panel"><summary>TITAN V24 — LONG / SHORT · Paper sperimentale</summary><p class="muted">Portafoglio separato da TITAN V18. Solo operazioni simulate. Le quotazioni sono condivise con V18: mantieni attivo il feed del Cloud LAB.</p><button id="titan24-refresh" class="button secondary-button" type="button">Aggiorna TITAN V24</button><div id="titan24-data" class="trades-list"></div></details><details class="panel"><summary>Bot 1 — backup Cloud LAB precedente</summary><p class="muted">Archivio privato e separato dal capitale di TITAN V18. Nessuna nuova operazione.</p><button id="bot1-archive-load" class="button secondary-button" type="button">Carica storico Bot 1</button><div id="bot1-archive-data" class="trades-list"></div></details><details class="panel"><summary>Archivio originale — storico, motore fermo</summary><p class="muted">Dati della simulazione precedente. Le posizioni storiche non sono monitorate dal motore attivo e non appartengono al Cloud LAB.</p>
-    <section class="grid metrics">
-      <article class="panel metric"><span>Saldo archivio precedente</span><strong id="balance">€ 10.000,00</strong><small>Capitale virtuale iniziale</small></article>
-      <article class="panel metric"><span>Risultato archivio precedente</span><strong id="pnl">€ 0,00</strong><small>Profitto / perdita simulata</small></article>
-      <article class="panel metric"><span>Operazioni archivio precedente</span><strong id="trade-count">0</strong><small>Operazioni registrate</small></article>
-    </section>
-    <section class="panel journal-panel">
-      <div class="section-head"><div><p class="eyebrow">TRASPARENZA DEL MOTORE</p><h2>Registro storico originale</h2></div><span class="tag" id="journal-count">0</span></div>
-      <p class="muted journal-intro">Ogni candela da 15 minuti analizzata mentre la simulazione è attiva genera una voce con orario, segnale, motivazione, indicatori e una nota di autovalutazione. È un controllo basato su regole, non apprendimento automatico.</p>
-      <div class="notice"><strong>Backup locale</strong><p>Salva una copia delle operazioni di questo dispositivo prima di attivare la sincronizzazione. Il file contiene dati paper, non chiavi API.</p><button id="export-paper-state" class="button secondary-button" type="button">Esporta backup JSON</button><p id="export-status" class="small muted" aria-live="polite"></p></div>
-      <div id="journal-empty" class="empty">Nessuna decisione nell'archivio selezionato. Le nuove decisioni sono nel Cloud LAB.</div>
-      <div id="journal-list" class="journal-list"></div><button id="journal-toggle" class="button secondary-button" style="display:none">Mostra tutte le decisioni</button>
-    </section>
-    <section class="grid lower">
-      <article class="panel">
-        <div class="section-head"><div><p class="eyebrow">SIMULAZIONE</p><h2>Capitale virtuale</h2></div><span class="tag safe">SOLO TEST</span></div>
-        <p class="muted">Capitale virtuale dell’archivio originale, non del Cloud LAB. Nessun deposito o ordine reale.</p>
-        <div class="field"><label for="starting-balance">Capitale virtuale (€)</label><input id="starting-balance" type="number" min="100" step="100" value="10000"></div>
-        <button id="save-settings" class="button">Salva capitale simulato</button>
-        <p id="save-message" class="small muted" aria-live="polite"></p>
-      </article>
-      <article class="panel">
-        <div class="section-head"><div><p class="eyebrow">ATTIVITÀ</p><h2>Operazioni archivio originale</h2></div></div>
-        <div class="indicator-line"><span>Posizioni storiche non chiuse</span><strong id="open-count">0</strong></div>
-        <div class="indicator-line"><span>Risultato realizzato</span><strong id="realized-pnl">€ 0,00</strong></div>
-        <div id="trades-empty" class="empty">Nessuna operazione simulata.</div>
-        <div id="trades-list" class="trades-list"></div>
-      </article>
-    </section>
-    </details>
-    <p class="disclaimer">TradingAI è in fase iniziale. I dati e le simulazioni non costituiscono consulenza finanziaria. Il paper trading non garantisce risultati futuri. Modalità reale disabilitata.</p>
-  </main>
-  <footer>TradingAI <span>Unified V1.5 · motore paper in collaudo</span></footer>
-  <script src="./app.js?v=31" defer></script>
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-  const chart = document.getElementById('equity-chart');
-  const status = document.getElementById('equity-status');
-  const values = document.getElementById('equity-values');
-  const money = new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'});
-  const time = stamp => new Date(stamp).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
-  let points = [], lastLoad = 0, pending = false, previousToken = '';
-  function draw(){
-    if(!points.length) return;
-    chart.hidden = false;
-    const width = chart.clientWidth, height = 220, ratio = devicePixelRatio || 1;
-    chart.width = width*ratio; chart.height = height*ratio;
-    const ctx = chart.getContext('2d'); ctx.scale(ratio,ratio);
-    const base = points.find(p=>p.btc>0)?.btc;
-    const series = [['V18','#51d8a4',p=>p.v18],['V24','#75b8ff',p=>p.v24],['BTC','#e4bc70',p=>base&&p.btc>0?10000*p.btc/base:null]];
-    const amounts = series.flatMap(s=>points.map(s[2]).filter(Number.isFinite));
-    if(!amounts.length) return;
-    const lo=Math.min(...amounts)-1, hi=Math.max(...amounts)+1;
-    const first=points[0],last=points.at(-1),left=62,right=width-10;
-    const x=t=>left+(right-left)*(t-first.ts)/Math.max(1,last.ts-first.ts);
-    const y=v=>172-(v-lo)*155/(hi-lo);
-    ctx.font='12px system-ui';ctx.fillStyle='#bdcada';
-    for(let i=0;i<4;i++){const v=lo+i*(hi-lo)/3;ctx.fillText(Math.round(v).toLocaleString('it-IT'),1,y(v)+4);ctx.strokeStyle='#35404b';ctx.beginPath();ctx.moveTo(left,y(v));ctx.lineTo(right,y(v));ctx.stroke();}
-    for(const [,color,read] of series){let prev;ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=2;for(const p of points){const v=read(p);if(!Number.isFinite(v)){prev=null;continue;}if(prev&&p.ts-prev.ts<=300000){ctx.beginPath();ctx.moveTo(x(prev.ts),y(read(prev)));ctx.lineTo(x(p.ts),y(v));ctx.stroke();}ctx.fillRect(x(p.ts)-1,y(v)-1,2,2);prev=p;}}
-    ctx.fillStyle='#bdcada';ctx.fillText(time(first.ts),left,199);ctx.textAlign='right';ctx.fillText(time(last.ts),right,199);
-    values.replaceChildren(...series.map(([name,color,read])=>{const s=document.createElement('span');s.style.color=color;s.style.marginRight='1em';s.textContent=name+' '+(Number.isFinite(read(last))?money.format(read(last)):'—');return s;}));
-  }
-  async function refresh(){
-    const token=cloudConnected?cloudToken:'';
-    if(previousToken!==token){points=[];chart.hidden=true;values.textContent='';lastLoad=0;previousToken=token;status.textContent=token?'Caricamento…':'Collega Cloud LAB per visualizzare le ultime 24 ore.';}
-    if(!token||pending||Date.now()-lastLoad<30000||document.hidden)return;
-    pending=true;lastLoad=Date.now();
-    try{
-      const response=await fetch(API_BASE+'/analytics/equity',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(12000)});
-      if(!response.ok)throw Error('HTTP '+response.status);
-      const data=await response.json();if(!cloudConnected||cloudToken!==token)return;
-      points=data.points;draw();
-      status.textContent=points.length?'Ultimo dato '+time(points.at(-1).ts)+' · BTC confrontato su 10.000 € dalla prima rilevazione visibile.':'In attesa della prima rilevazione.';
-    }catch(e){if(token===cloudToken)status.textContent='Aggiornamento in attesa ('+e.message+').';}
-    finally{pending=false;}
-  }
-  window.addEventListener('resize',draw);refresh();setInterval(refresh,2000);
-});
-</script>
-<script>
-document.addEventListener('DOMContentLoaded', () => {
-  const latest = document.getElementById('decision-latest');
-  const history = document.getElementById('decision-history');
-  const status = document.getElementById('decision-status');
-  const labels = {
-    ATTESA_PROSSIMA_ROTAZIONE:'Attesa della prossima rotazione', WAIT_NEXT_ROTATION:'Attesa della prossima rotazione',
-    OPEN:'Apertura', CLOSE:'Chiusura', ACQUISTO:'Acquisto', CHIUSURA:'Chiusura', ATTESA:'Attesa',
-    STOP_LOSS:'Stop loss', BTC_RISK_OFF:'Filtro di rischio BTC attivo', FEED_HTTP_429:'Limite di richieste del feed raggiunto',
-    FEED_COOLDOWN:'Pausa del feed dopo un errore', ERROR:'Errore', COOLDOWN:'Pausa'
-  };
-  const date = new Intl.DateTimeFormat('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Europe/Rome'});
-  const label = value => labels[value] || value;
-  function describe(event) {
-    if(event.error) return [label(event.status),label(event.error)].filter(Boolean).join(' · ');
-    if(event.actions.length) return event.actions.map(action=>
-      [label(action.action),action.side,action.symbol,action.tranche,label(action.reason||event.reason)].filter(Boolean).join(' · ')
-    ).join(' / ');
-    const action = event.action || (event.reason==='WAIT_NEXT_ROTATION'?'ATTESA':event.status);
-    return [label(action),label(event.reason)].filter(Boolean).join(' · ');
-  }
-  function row(event,tag) {
-    const item=document.createElement(tag), heading=document.createElement('strong');
-    heading.textContent=event.bot+' · '+date.format(event.at);
-    item.append(heading,document.createElement('br'),document.createTextNode(describe(event)));return item;
-  }
-  let session='',due=0,busy=false;
-  async function refresh(){
-    const token=cloudConnected?cloudToken:'';
-    if(session!==token){session=token;due=0;latest.replaceChildren();history.replaceChildren();status.textContent=token?'Caricamento…':'Collega Cloud LAB per consultare le decisioni.';}
-    if(!token||busy||Date.now()<due||document.hidden)return;
-    busy=true;due=Date.now()+60000;
-    try{
-      const response=await fetch(API_BASE+'/analytics/decisions',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(12000)});
-      if(!response.ok)throw Error('HTTP '+response.status);
-      const data=await response.json();
-      if(!cloudConnected||cloudToken!==token)return;
-      latest.replaceChildren(...data.latest.map(e=>row(e,'p')));
-      history.replaceChildren(...data.history.map(e=>row(e,'li')));
-      if(!data.history.length){const empty=document.createElement('li');empty.textContent='Nessun evento nello storico.';history.append(empty);}
-      status.textContent='Ultima decisione per motore · ora italiana';
-    }catch(error){if(cloudConnected&&cloudToken===token)status.textContent='Aggiornamento in attesa ('+error.message+').';}
-    finally{busy=false;}
-  }
-  refresh();setInterval(refresh,2000);
-});
-</script>
-<script src="./interactive-chart.js?v=21" defer></script>
-<script>
-document.addEventListener('DOMContentLoaded',()=>{
-  const el=id=>document.getElementById('comparison-'+id);
-  const euro=new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'});
-  const fmt=new Intl.DateTimeFormat('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Rome'});
-  const stamp=slot=>fmt.format(slot*60000);
-  let rows=[],session='',due=0,busy=false;
-  function paint(){
-    if(!rows.length||el('body').hidden)return;
-    const c=el('chart'),w=c.clientWidth,h=210,dpr=devicePixelRatio||1;
-    if(w<100)return;
-    c.width=w*dpr;c.height=h*dpr;
-    const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
-    const vals=rows.flatMap(r=>[r.control_equity,r.capped_equity]);
-    const lo=Math.min(...vals)-.5,hi=Math.max(...vals)+.5;
-    const first=rows[0].slot,last=rows.at(-1).slot;
-    const x=t=>82+(w-98)*(t-first)/Math.max(1,last-first),y=v=>170-(v-lo)*150/(hi-lo);
-    ctx.font='12px system-ui';ctx.fillStyle='#bdcada';
-    for(let i=0;i<4;i++){const v=lo+i*(hi-lo)/3;ctx.fillText(euro.format(v),1,y(v)+4);ctx.strokeStyle='#35404b';ctx.beginPath();ctx.moveTo(82,y(v));ctx.lineTo(w-16,y(v));ctx.stroke();}
-    for(const [field,color,dash] of [['control_equity','#75b8ff',[]],['capped_equity','#51d8a4',[5,4]]]){
-      ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=2;ctx.setLineDash(dash);ctx.beginPath();
-      rows.forEach((r,i)=>{if(!i||r.slot!==rows[i-1].slot+1)ctx.moveTo(x(r.slot),y(r[field]));else ctx.lineTo(x(r.slot),y(r[field]));});ctx.stroke();
-      ctx.fillRect(x(last)-1,y(rows.at(-1)[field])-1,3,3);
-    }
-    ctx.fillStyle='#bdcada';ctx.fillText(stamp(first),2,200);ctx.textAlign='right';ctx.fillText(stamp(last),w-4,200);
-  }
-  function show(data){
-    rows=data.points;
-    el('body').hidden=!rows.length;
-    if(!rows.length){el('status').textContent='In attesa del primo ciclo.';return;}
-    const r=rows.at(-1);
-    el('status').textContent='Ultimo ciclo '+stamp(r.slot)+' · '+r.status+' · ora italiana';
-    el('control').textContent=euro.format(r.control_equity);el('cap').textContent=euro.format(r.capped_equity);
-    el('delta').textContent=euro.format(r.capped_equity-r.control_equity);
-    el('caption').textContent=rows.every(p=>Math.abs(p.control_equity-p.capped_equity)<.000001)?'Le due curve coincidono nel periodo visualizzato.':'Blu continuo: controllo. Verde tratteggiato: variante.';
-    el('count').textContent='Ingressi bloccati · '+data.blockedCount;
-    const items=data.blocked.map(b=>{const li=document.createElement('li');const outcome=b.control_status==='CLOSED'?'Controllo chiuso '+fmt.format(b.closed_at)+' · P&L '+euro.format(b.control_pnl):b.control_status==='OPEN'?'Posizione di controllo aperta':'Nessuna apertura corrispondente nel controllo';li.textContent=[stamp(b.slot),b.symbol,b.side,b.tranche,outcome].join(' · ');return li;});
-    if(!items.length){const li=document.createElement('li');li.textContent='Il limite non ha ancora bloccato ingressi.';items.push(li);}
-    el('blocks').replaceChildren(...items);paint();
-  }
-  async function refresh(){
-    const token=cloudConnected?cloudToken:'';
-    if(session!==token){session=token;rows=[];el('body').hidden=true;el('blocks').replaceChildren();due=0;el('status').textContent=token?'Caricamento…':'Collega Cloud LAB per confrontare i due portafogli paper.';}
-    if(!token||busy||Date.now()<due||document.hidden)return;
-    busy=true;due=Date.now()+60000;
-    try{const response=await fetch(API_BASE+'/analytics/v24-comparison',{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(15000)});if(!response.ok)throw Error('HTTP '+response.status);const data=await response.json();if(cloudConnected&&token===cloudToken)show(data);}
-    catch(e){if(cloudConnected&&token===cloudToken)el('status').textContent='Aggiornamento in attesa · '+e.message;}
-    finally{busy=false;}
-  }
-  window.addEventListener('resize',paint);setInterval(refresh,2000);refresh();
-});
-</script>
-<script src="./live-market.js?v=7" defer></script>
-</body>
-</html>
+<!doctype html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#091212"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg"><title>TITAN · Laboratorio 2.1</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -20%,#163734,transparent 58%),#081111;color:#eef6f2;font:15px system-ui,sans-serif;font-variant-numeric:tabular-nums;min-height:100vh}main{max-width:1180px;margin:auto;padding:0 4% 60px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding:24px 0;border-bottom:1px solid #26403b}b.logo{font-size:21px;letter-spacing:3px}em{color:#74f1c0;font-style:normal}a,button{color:#dbebe6;text-decoration:none;background:#172b29;border:1px solid #304743;border-radius:12px;padding:12px 16px;font:inherit;cursor:pointer}button:hover,a:hover{border-color:#85dfbd}button.on{color:#092820;background:#87f3c8;border-color:transparent}small,label{color:#abc0bb;font-size:13px}label{letter-spacing:1.6px;font-size:11px;font-weight:650;text-transform:uppercase}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-.05em;margin:8px 0}h2{font-size:20px;letter-spacing:-.03em;margin:0}p{color:#abc0bb;line-height:1.55;margin:9px 0}.hero{padding:36px 0 24px}.pill{padding:8px 13px;border-radius:40px;background:#1a322f;color:#88efc6;font-size:13px}.warn{color:#ffd295;background:#392f21}.grid{display:grid;grid-template-columns:1.65fr 1fr;gap:16px}article{min-width:0;background:#101e1e;border:1px solid #243b38;border-radius:22px;padding:24px}nav{justify-content:start;gap:6px}nav button{padding:9px 15px;font-size:14px}.price{font-size:clamp(28px,4vw,40px);font-weight:600;letter-spacing:-.05em;margin:22px 0 3px}.chart{height:175px;margin:12px 0;display:grid;align-items:center;background:repeating-linear-gradient(#25403b 0 1px,transparent 1px 43px)}svg{width:100%;height:100%;overflow:visible}.chart p{text-align:center;background:#101e1e;padding:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:24px 0}.stats strong{font-size:23px;display:block;margin-top:6px}.bar{height:6px;background:#28423e;border-radius:10px;overflow:hidden;margin:12px 0}.bar div{height:100%;background:#7decc2}section{margin-top:16px}#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}#cards button{text-align:left;padding:16px}#cards strong{display:block;font-size:22px;letter-spacing:-.04em;margin:10px 0}#cards span{font-size:12px}#detail{border-top:1px solid #2a4340;padding-top:20px}.trade{padding:12px 0;border-bottom:1px solid #28413e}footer{margin-top:22px;color:#90aaa4;font-size:13px;line-height:1.6}.bad{color:#ffb19f}.on .bad{color:#812510}
+@media(max-width:800px){.grid{grid-template-columns:1fr}#cards{grid-template-columns:1fr 1fr}article{padding:18px}.hero{padding:24px 0 16px}header a{font-size:13px;padding:10px}.chart{height:135px}#cards button{padding:12px}#cards strong{font-size:19px}nav button{padding:10px 13px}.stats strong{font-size:20px}header{padding:18px 0}}
+</style></head><body><main>
+<header><b class="logo"><em>◢</em> TITAN <small>2.1</small></b><a href="./classic.html">Dashboard 1.5 ↗</a></header>
+<div class="row hero"><div><label>Laboratorio · Solo simulazione</label><h1>Mercati e strategie</h1><small id="time">Connessione a Cloudflare…</small></div><div class="pill warn" id="status" role="status">In verifica</div></div>
+<div class="grid"><article><div class="row"><nav id="coins"></nav><small id="regime"></small></div><div class="price" id="price">—</div><small id="change">Prezzo medio bid/ask · EUR</small><div class="chart" id="chart"></div><div class="row"><small id="start"></small><small id="end"></small></div></article>
+<article><label>Continuità del motore</label><h2 style="margin-top:12px">Raccolta dati</h2><div class="stats" id="stats"></div><div class="bar"><div id="progress"></div></div><p id="warm"></p><small>Obiettivo di disponibilità 99,5% · Un ciclo al minuto. Le interruzioni azzerano la finestra dei segnali.</small></article></div>
+<section><article><div class="row"><h2>Confronto strategie</h2><small>10.000 € virtuali per strategia · P&amp;L realizzato</small></div><div id="cards"></div><div id="detail"></div></article></section>
+<footer>Revolut X · Quotazioni pubbliche. Ogni ingresso simulato impegna 1.000 €. Commissione ipotizzata 0,09% e slippage 0,05% per lato, più spread. Lo stress raddoppia i tre costi. Nessun ordine reale. Le soglie di ricerca non garantiscono rendimenti.</footer>
+</main><script>
+const el=id=>document.getElementById(id), eur=x=>x.toLocaleString('it-IT',{style:'currency',currency:'EUR'}), pct=x=>(100*x).toFixed(2).replace('.',',')+'%',time=t=>new Date(t).toLocaleTimeString('it-IT'),names=['Trend','Rimbalzo','Breakout','Liquidità'],keys=['BTC-EUR','ETH-EUR','SOL-EUR'];
+let data,asset=0,model=0,busy=false;
+function buttons(id,list,index,select){el(id).replaceChildren(...list.map((v,i)=>{const b=document.createElement('button');b.innerHTML=v;b.className=i===index?'on':'';b.setAttribute('aria-pressed',String(i===index));b.onclick=()=>{select(i);render()};return b}))}
+function render(){
+ const d=data,a=d.assets[keys[asset]],h=a.history,m=d.models[model],n=h.length;
+ buttons('coins',keys.map(k=>k.slice(0,3)),asset,i=>asset=i);
+ el('regime').textContent=a.regime;el('price').textContent=a.book?eur(a.book.mid):'—';
+ el('change').textContent=n>1?pct(h[n-1]/h[0]-1)+' in '+(n-1)+' min · prezzo medio':'In attesa di quotazioni consecutive';
+ const low=Math.min(...h),high=Math.max(...h),pts=h.map((x,i)=>[600*i/(n-1),150-140*(x-low)/(high-low||1)].join(',')).join(' ');
+ el('chart').innerHTML=n>1?'<svg viewBox="0 0 600 165" preserveAspectRatio="none" role="img" aria-label="Andamento del prezzo"><defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#66e6b3" stop-opacity=".32"/><stop offset="1" stop-color="#66e6b3" stop-opacity="0"/></linearGradient></defs><polygon points="0,165 '+pts+' 600,165" fill="url(#fade)"/><polyline points="'+pts+'" fill="none" stroke="#80efbf" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>':'<p>Grafico in preparazione</p>';
+ el('start').textContent=n?time((d.slot-n+1)*60000):'';el('end').textContent=time(d.observed);
+ const stat=(l,v)=>'<div><small>'+l+'</small><strong>'+v+'</strong></div>';
+ el('stats').innerHTML=stat('Disponibilità',pct(d.availability))+stat('Minuti completi',d.good)+stat('Minuti mancanti',d.slot-d.first+1-d.good)+stat('Giorni osservati',((d.slot-d.first)/1440).toFixed(2));
+ el('progress').style.width=Math.min(100,n/61*100)+'%';el('warm').textContent=n<61?'Servono ancora '+(61-n)+' campioni consecutivi per '+keys[asset]+'.':'Finestra pronta per valutare nuovi segnali.';
+ buttons('cards',d.models.map((x,i)=>names[i]+'<strong class="'+(x.net<0?'bad':'')+'">'+eur(x.net)+'</strong><span>'+(i===3?'Riferimento':x.dd>=.04?'Stop rischio':x.pos?'Posizione aperta':x.pending?'Ingresso in verifica':'In attesa')+'</span>'),model,i=>model=i);
+ const days=(d.slot-d.first)/1440,pf=m.loss?m.gain/m.loss:null;
+ el('detail').innerHTML=model===3?'<p>La liquidità resta ferma. È il riferimento a rendimento zero per confrontare le altre strategie.</p>':'<h2>'+names[model]+'</h2><p>'+['Segue i rialzi su 60 minuti.','Cerca recuperi dopo una discesa sotto la media.','Cerca il superamento del massimo degli ultimi 60 minuti.'][model]+'</p><div class="stats">'+stat('Operazioni chiuse',m.n+' / 100')+stat('Netto sotto stress',eur(m.stress))+stat('Drawdown massimo',pct(m.dd))+stat('Profit factor',pf===null?'—':pf.toFixed(2))+'</div><p>Lordo '+eur(m.gross)+' · commissioni '+eur(m.fees)+' · spread '+eur(m.spread)+' · slippage '+eur(m.slippage)+'</p><p>Segnali esclusi dalla memoria storica: '+(m.veto||0)+'</p><small>Verifica dopo 56 giorni e 100 chiusure · profit factor ≥ 1,3 · drawdown &lt; 4% · stress positivo · disponibilità ≥ 99,5%</small><p>'+(days<56||m.n<100?'Campione insufficiente':pf>=1.3&&m.dd<.04&&m.stress>0&&d.availability>=.995?'Soglie raggiunte in simulazione':'Soglie non raggiunte')+'</p>'+m.events.slice(0,5).map(e=>'<div class="row trade"><small>'+new Date(e.slot*60000).toLocaleString('it-IT')+' · '+e.k+' · '+e.reason+'</small>'+eur(e.net)+'</div>').join('');
+}
+async function refresh(){if(busy||document.hidden)return;busy=true;try{
+ const r=await fetch('https://titan-paper-21.hettiarachchisamitha23.workers.dev/paper',{cache:'no-store',signal:AbortSignal.timeout(11000)}),d=await r.json();
+ if(d.liveTrading!==false||!d.assets||d.version!=='2.1')throw Error();
+ data=d;render();el('time').textContent='Ultima osservazione · '+new Date(d.observed).toLocaleString('it-IT');
+ if(!r.ok||d.status!=='OK'||Math.abs(Date.now()-d.observed)>180000)throw Error();
+ el('status').className='pill';el('status').textContent='● Motore attivo';
+ }catch{el('status').className='pill warn';el('status').textContent='Dati non aggiornati';if(!data)el('time').textContent='Connessione non disponibile. Riprovo tra un minuto.'}finally{busy=false}}
+refresh();setInterval(refresh,60000);document.addEventListener('visibilitychange',refresh);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js');
+</script></body></html>

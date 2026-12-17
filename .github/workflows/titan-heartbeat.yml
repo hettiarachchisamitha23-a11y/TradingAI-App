@@ -1,0 +1,28 @@
+name: TITAN paper heartbeat
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify recent paper cycle
+        run: |
+          node --input-type=module <<'JS'
+          for (let attempt=1; attempt<=2; attempt++) {
+            try {
+              const r=await fetch('https://tradingai-sequential.hettiarachchisamitha23.workers.dev/unified',{redirect:'error',signal:AbortSignal.timeout(12000)});
+              if(!r.ok) throw Error('HTTP '+r.status);
+              const x=await r.json(), age=Date.now()-x.observedAt;
+              if(x.liveTrading!==false||x.status!=='OK'||x.stale||!Number.isFinite(x.observedAt)||age<0||age>=180000) throw Error('Paper cycle unavailable or stale');
+              console.log('Paper cycle age in seconds',Math.round(age/1000));
+              break;
+            } catch(e) {
+              if(attempt===2) throw e;
+              await new Promise(resolve=>setTimeout(resolve,20000));
+            }
+          }
+          JS

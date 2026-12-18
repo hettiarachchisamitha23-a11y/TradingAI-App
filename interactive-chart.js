@@ -124,7 +124,7 @@ function plan(c,dir){
     const level=(price,title,color,style=2)=>{if(Number.isFinite(price)&&price>0)overlayLines.push(marketSeries.createPriceLine({price,title,color,lineWidth:1,lineStyle:style,axisLabelVisible:true}));};
     const zones=wickZones(candles);
     d.levels.slice(0,4).forEach(x=>{if(!zones.some(z=>x.price>=z.lo-d.atr*.25&&x.price<=z.hi+d.atr*.25))level(x.price,x.price>last.close?'R':'S','#91a3ba');});
-    if(byId('geo-fib').checked)d.fib.forEach(x=>level(x.price,'Fib '+x.r,'#8e78bf'));
+    if(byId('geo-fib').checked)d.fib.forEach(x=>level(x.price,'Fib '+x.r,'#bf94ff'));
     if(byId('geo-plan').checked&&p){level(p.stop,'SL analisi','#eb7784');level(p.tp,'TP analisi','#51d8a4');}
     const at=(l,t)=>l.p1+(l.p2-l.p1)*(t-l.t1)/(l.t2-l.t1);
     let commonEnd=end;
@@ -208,7 +208,7 @@ function plan(c,dir){
     const box=byId('sim-result'),last=candles.at(-1),worker=new Worker('./fan-worker.js?v=1');simulationWorker=worker;
     scenarioLines=colors.map((color,i)=>chart.addLineSeries({color,lineWidth:i===2?2:1,lineStyle:i===2?0:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));
     box.textContent='Inizializzazione 5.000 percorsi…';
-    function tick(){if(!ready||busy||document.hidden||dialog.hidden)return;const t0=last.time+step(),f=(Date.now()/1000-t0)/step();if(f>=1){box.textContent='Attesa nuova candela chiusa; simulazione sospesa.';return;}const actual=priceSource==='Kraken'&&openBar?.time===t0&&Date.now()-lastTradeTime<60000;const price=actual?openBar.close:last.close;if(!actual&&f>.98)return;busy=true;worker.postMessage({type:'tick',price,f:actual?f:.02,K:Number(byId('sim-visible').value)||10});}
+    function tick(){if(window.titanHold||!ready||busy||document.hidden||dialog.hidden)return;const t0=last.time+step(),f=(Date.now()/1000-t0)/step();if(f>=1){box.textContent='Attesa nuova candela chiusa; simulazione sospesa.';return;}const actual=priceSource==='Kraken'&&openBar?.time===t0&&Date.now()-lastTradeTime<60000;const price=actual?openBar.close:last.close;if(!actual&&f>.98)return;busy=true;worker.postMessage({type:'tick',price,f:actual?f:.02,K:Number(byId('sim-visible').value)||10});}
     worker.onerror=()=>{busy=false;ready=false;box.textContent='Simulazione non disponibile.';};
     worker.onmessage=({data})=>{if(simulationWorker!==worker)return;if(data.type==='ready'){ready=true;tick();return;}busy=false;if(data.type==='error'){box.textContent=data.error;return;}fan=data;const t0=last.time+step();renderTrajectories(data,t0,step());if(!worker._shown){worker._shown=true;const li=historyLength-1+(openBar?1:0);chart.timeScale().setVisibleLogicalRange({from:Math.max(0,li-48),to:li+horizon+2});}byId('visible-path-label').textContent=data.shown+' traiettorie visibili';box.textContent='5.000 percorsi · '+data.shown+' visibili · Target prima dello stop '+pc(data.pTarget)+' · Stop prima del target '+pc(data.pStop)+' · Nessuno '+pc(data.pNeither)+' · compatibilità '+pc(data.ess)+' · Stima di modello, non previsione garantita.'+(priceSource==='Kraken'&&Date.now()-lastTradeTime<60000?' · LIVE Kraken':' · base: ultima chiusura, non live');};
     worker.postMessage({type:'init',closes:candles.map(p=>p.close),horizon,direction,stop,target,seed:last.time});
@@ -239,7 +239,7 @@ function plan(c,dir){
   }
   function init(){
     if(chart)return;
-    chart=LightweightCharts.createChart(container,{autoSize:true,layout:{background:{color:'#111821'},textColor:'#cbd5df'},grid:{vertLines:{color:'#24313e'},horzLines:{color:'#24313e'}},timeScale:{timeVisible:true,secondsVisible:false},localization:{locale:'it-IT',timeFormatter:t=>fullDate.format(t*1000)}});
+    chart=LightweightCharts.createChart(container,{autoSize:true,layout:{background:{color:'#080808'},textColor:'#cbd5df'},grid:{vertLines:{color:'#222222'},horzLines:{color:'#222222'}},timeScale:{timeVisible:true,secondsVisible:false},localization:{locale:'it-IT',timeFormatter:t=>fullDate.format(t*1000)}});
     chart.subscribeClick(p=>{
       if(typeof p.time!=='number')return;
       const events=selectedEvents.get(p.time)||[];

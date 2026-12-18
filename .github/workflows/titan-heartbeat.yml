@@ -5,6 +5,22 @@ on:
   workflow_dispatch:
 permissions: {}
 jobs:
+  jarvis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check JARVIS memory and retry
+        run: |
+          node --input-type=module <<'JS'
+          for(let i=0;i<2;i++){
+            try{
+              const r=await fetch('https://titan-jarvis.hettiarachchisamitha23.workers.dev/health',{signal:AbortSignal.timeout(12000),redirect:'error'});
+              const s=await r.json();
+              if(!r.ok||s.liveTrading!==false||s.status!=='OK'||!s.cycles)throw Error('JARVIS memory stale');
+              break;
+            }catch(e){if(i)throw e;await new Promise(r=>setTimeout(r,25000))}
+          }
+          JS
   lab:
     runs-on: ubuntu-latest
     timeout-minutes: 2
